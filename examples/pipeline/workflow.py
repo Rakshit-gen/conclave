@@ -1,48 +1,51 @@
-"""The durable workflow that ties the three demo agents together:
-research -> write -> a human approval gate -> review -> done.
+"""Research, write, wait for a human, review.
 
-Every delegation is a durable step, and the approval gate is a real
-`wait_for_signal` suspension — kill the orchestrating process at any point
-and `conclave-pipeline resume` picks up exactly where it left off, without
-re-delegating to an agent that already did its part.
+Each delegation is one durable step and the approval is a durable wait. Kill
+the worker at any point and the next one carries on from the last recorded
+step without sending any agent the same work twice.
 """
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
-from conclave.core import wait_for_signal
+from conclave import Engine, approval
+from conclave.orchestrator import delegate, text_of
 
 from .config import PORTS
-from .orchestrator_helpers import delegate_text
 
 RESEARCHER_URL = f"http://127.0.0.1:{PORTS['researcher']}"
 WRITER_URL = f"http://127.0.0.1:{PORTS['writer']}"
 REVIEWER_URL = f"http://127.0.0.1:{PORTS['reviewer']}"
 
+_default_db = Path(__file__).parent / ".run" / "conclave.db"
+_default_db.parent.mkdir(exist_ok=True)
+engine = Engine(os.environ.get("CONCLAVE_DATABASE_URL", str(_default_db)))
+
 
 def _maybe_crash_after(step_name: str) -> None:
-    """Test/demo hook only: `CONCLAVE_CRASH_AFTER=<step>` kills this process
-    right after that step durably completes, simulating a real `kill -9` mid
-    workflow so crash recovery can be demonstrated honestly instead of just
-    asserted. Never set outside a deliberate demo run.
-    """
+    """Demo hook: with CONCLAVE_CRASH_AFTER=<step>, the process dies right
+    after that step is recorded, the same way `kill -9` would end it."""
     if os.environ.get("CONCLAVE_CRASH_AFTER") == step_name:
-        os._exit(137)  # 128 + SIGKILL, matching the real kill -9 exit code
+        os._exit(137)
 
 
-async def pipeline_workflow(input_: dict) -> dict:
+@engine.workflow("pipeline")
+async def pipeline(input_: dict) -> dict:
     topic = input_["topic"]
 
-    bullets = await delegate_text(RESEARCHER_URL, topic, name="research")
+    bullets = text_of(await delegate(RESEARCHER_URL, topic, name="research", poll=0.05))
     _maybe_crash_after("research")
 
-    draft = await delegate_text(WRITER_URL, bullets, name="write")
+    draft = text_of(await delegate(WRITER_URL, bullets, name="write", poll=0.05))
     _maybe_crash_after("write")
 
-    await wait_for_signal("approve_draft")
+    decision = await approval("approve_draft", prompt="Publish this draft?",
+                              context={"draft": draft})
+    if not decision.approved:
+        return {"topic": topic, "draft": draft, "published": False}
 
-    final = await delegate_text(REVIEWER_URL, draft, name="review")
-    _maybe_crash_after("review")
-
-    return {"topic": topic, "bullets": bullets, "draft": draft, "final": final}
+    final = text_of(await delegate(REVIEWER_URL, draft, name="review", poll=0.05))
+    return {"topic": topic, "bullets": bullets, "draft": draft, "final": final,
+            "published": True, "approved_by": decision.by}
