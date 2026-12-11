@@ -21,6 +21,7 @@ Two rules keep the engine correct when several workers share a database:
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -258,12 +259,16 @@ class Store:
         self.migrate()
 
     @classmethod
-    def open(cls, url: str | Path) -> Store:
+    def open(cls, url: str | Path, *, pool_size: int | None = None) -> Store:
+        """`pool_size` caps Postgres connections from this process (default
+        10, or CONCLAVE_POOL_SIZE). Workers x pool_size must stay under the
+        server's max_connections."""
         url = str(url)
         if url.startswith(("postgres://", "postgresql://")):
             from psycopg_pool import ConnectionPool
 
-            pool = ConnectionPool(url, min_size=1, max_size=20, open=True)
+            size = pool_size or int(os.environ.get("CONCLAVE_POOL_SIZE", "10"))
+            pool = ConnectionPool(url, min_size=1, max_size=size, open=True)
             return cls("postgres", None, pool=pool)
         path = url.removeprefix("sqlite:///").removeprefix("sqlite://")
         return cls("sqlite", lambda: _sqlite_connect(path))
@@ -486,10 +491,28 @@ class Store:
 
     def append(self, c: Claim, worker_id: str, type_: EventType, cid: str | None,
                data: dict[str, Any]) -> Event:
+        """The hot path: one per step. On Postgres it's a single statement
+        that checks the fence, takes the row lock, bumps the sequence and
+        inserts the event."""
         now = time.time()
+        if self.dialect != "postgres":
+            with self._tx() as cur:
+                seq = self._fenced(cur, c, worker_id)
+                return self._append(cur, c, seq, type_, cid, data, now)
         with self._tx() as cur:
-            seq = self._fenced(cur, c, worker_id)
-            return self._append(cur, c, seq, type_, cid, data, now)
+            cur.execute(
+                "WITH w AS (UPDATE workflows SET next_seq = next_seq + 1, updated_at = ?"
+                " WHERE namespace = ? AND id = ? AND fence = ? AND lease_owner = ?"
+                " RETURNING next_seq - 1 AS seq)"
+                " INSERT INTO events (namespace, workflow_id, seq, type, cid, data, recorded_at)"
+                " SELECT ?, ?, seq, ?, ?, ?, ? FROM w RETURNING seq",
+                (now, c.namespace, c.workflow_id, c.fence, worker_id,
+                 c.namespace, c.workflow_id, type_.value, cid, _dump(data), now),
+            )
+            row = cur.fetchone()
+        if row is None:
+            raise LeaseLost(c.workflow_id)
+        return Event(c.workflow_id, row[0], type_, data, now, cid)
 
     def open_wait(self, c: Claim, worker_id: str, cid: str, name: str, kind: str,
                   meta: Any, timeout_at: float | None) -> Event:
