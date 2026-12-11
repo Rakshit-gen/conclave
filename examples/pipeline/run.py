@@ -5,17 +5,14 @@
     python -m examples.pipeline.run approve
     python -m examples.pipeline.run stop
 
-To see crash recovery for real, not just assert it:
+To watch crash recovery:
 
     python -m examples.pipeline.run start "distributed consensus" --crash-after write
-    # exits via os._exit(137) right after "write" durably completes — a real
-    # simulated kill -9, mid-workflow, not a clean return (echo $? -> 137)
+    # the worker dies with exit code 137 right after "write" is recorded
     python -m examples.pipeline.run resume
-    # -> suspended, waiting_on "approve_draft" — replayed research+write from
-    # the log instead of re-delegating to those agents, then genuinely
-    # reached (and suspended on) the point the crashed run never got to
+    # a new worker waits out the dead one's lease, replays research and write
+    # from the log without calling those agents again, and stops at the approval
     python -m examples.pipeline.run approve
-    # -> completed — research and write still never ran twice
 """
 
 from __future__ import annotations
@@ -33,23 +30,16 @@ from pathlib import Path
 
 import httpx
 
-from conclave.core import Runtime, SQLiteEventStore, WorkflowResult
+from conclave import Worker
 
 from .config import PORTS
-from .workflow import RESEARCHER_URL, REVIEWER_URL, WRITER_URL, pipeline_workflow
+from .workflow import RESEARCHER_URL, REVIEWER_URL, WRITER_URL, engine
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RUN_DIR = Path(__file__).parent / ".run"
-DB_PATH = RUN_DIR / "conclave.db"
 PIDS_PATH = RUN_DIR / "agents.json"
 WORKFLOW_ID = "pipeline-demo"
-
-
-def _runtime() -> Runtime:
-    RUN_DIR.mkdir(exist_ok=True)
-    runtime = Runtime(SQLiteEventStore(DB_PATH))
-    runtime.register("pipeline", pipeline_workflow)
-    return runtime
+LEASE = 2.0  # short, so `resume` after a crash doesn't sit around for long
 
 
 async def _wait_ready(url: str, timeout: float = 10.0) -> None:
@@ -70,9 +60,8 @@ def _spawn_agents() -> None:
     RUN_DIR.mkdir(exist_ok=True)
     pids = {}
     for name, port in PORTS.items():
-        log_path = RUN_DIR / f"{name}.log"
-        with log_path.open("w") as log_file:
-            proc = subprocess.Popen(  # noqa: S603 — fixed argv, no shell, no untrusted input
+        with (RUN_DIR / f"{name}.log").open("w") as log_file:
+            proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
                 [sys.executable, "-m", "examples.pipeline.serve", name, str(port)],
                 cwd=REPO_ROOT,
                 stdout=log_file,
@@ -84,96 +73,103 @@ def _spawn_agents() -> None:
     PIDS_PATH.write_text(json.dumps(pids))
 
 
-def _report(result: WorkflowResult) -> None:
-    print(f"status: {result.status}")
-    if result.status == "suspended":
-        print(f"waiting on signal: {result.waiting_on}")
-    elif result.status == "completed":
-        print(json.dumps(result.value, indent=2))
-    elif result.status == "failed":
-        print(f"error: {result.error}")
+async def _report() -> None:
+    row = await engine.get(WORKFLOW_ID)
+    print(f"status: {row.status}")
+    if row.status == "suspended":
+        waits = engine.store.open_waits("default")
+        for w in waits:
+            print(f"waiting on: {w['name']} ({w['kind']})")
+    elif row.status == "completed":
+        print(json.dumps(row.result, indent=2))
+    elif row.error:
+        print(f"error: {row.error}")
+
+
+async def _work() -> None:
+    """Drive the run until it settles, waiting out a dead worker's lease."""
+    worker = Worker(engine, lease=LEASE)
+    deadline = time.monotonic() + LEASE + 20
+    while time.monotonic() < deadline:
+        await worker.drain()
+        row = await engine.get(WORKFLOW_ID)
+        if row.status != "running":
+            return
+        print(f"run is leased by a worker that's gone; waiting for its {LEASE}s lease to lapse")
+        await asyncio.sleep(row.lease_expires - time.time() + 0.05)
 
 
 async def _cmd_start(topic: str, crash_after: str | None) -> None:
-    if DB_PATH.exists():
-        DB_PATH.unlink()
+    _cmd_reset()
+    RUN_DIR.mkdir(exist_ok=True)
     _spawn_agents()
     await asyncio.gather(*(_wait_ready(u) for u in (RESEARCHER_URL, WRITER_URL, REVIEWER_URL)))
-
     if crash_after:
         os.environ["CONCLAVE_CRASH_AFTER"] = crash_after
-        print(f"starting {topic!r} (will simulate a crash right after {crash_after!r})")
+        print(f"starting {topic!r} (the worker will die right after {crash_after!r})", flush=True)
     else:
         print(f"starting {topic!r}")
-
-    result = await _runtime().start("pipeline", WORKFLOW_ID, {"topic": topic})
-    _report(result)
-
-
-async def _cmd_status() -> None:
-    result = _runtime().status(WORKFLOW_ID)
-    if result is None:
-        print("no workflow started yet — run `start <topic>` first")
-        return
-    _report(result)
+    await engine.start("pipeline", {"topic": topic}, id=WORKFLOW_ID)
+    await _work()
+    await _report()
 
 
 async def _cmd_resume() -> None:
-    _report(await _runtime().resume(WORKFLOW_ID))
+    await _work()
+    await _report()
 
 
-async def _cmd_approve() -> None:
-    _report(await _runtime().signal(WORKFLOW_ID, "approve_draft", payload="approved"))
+async def _cmd_approve(reject: bool) -> None:
+    await engine.decide(WORKFLOW_ID, "approve_draft", approved=not reject, by="demo-user")
+    await _work()
+    await _report()
 
 
 def _cmd_stop() -> None:
     if not PIDS_PATH.exists():
-        print("no agents running")
         return
     for name, pid in json.loads(PIDS_PATH.read_text()).items():
         try:
             os.kill(pid, signal.SIGTERM)
             print(f"stopped {name} (pid {pid})")
         except ProcessLookupError:
-            print(f"{name} (pid {pid}) was already gone")
+            pass
     PIDS_PATH.unlink()
 
 
 def _cmd_reset() -> None:
     _cmd_stop()
+    engine.store.close()
     if RUN_DIR.exists():
         shutil.rmtree(RUN_DIR)
+    RUN_DIR.mkdir()
+    engine.store = type(engine.store).open(RUN_DIR / "conclave.db")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m examples.pipeline.run")
     sub = parser.add_subparsers(dest="command", required=True)
-
-    start_p = sub.add_parser("start", help="spawn the three agents and start a new pipeline run")
+    start_p = sub.add_parser("start", help="spawn the three agents and start a run")
     start_p.add_argument("topic")
-    start_p.add_argument(
-        "--crash-after",
-        choices=["research", "write", "review"],
-        default=None,
-        help="simulate a kill -9 right after this step durably completes",
-    )
-
-    sub.add_parser("status", help="print the workflow's current status")
-    sub.add_parser("resume", help="re-drive the workflow from its persisted history")
-    sub.add_parser("approve", help="deliver the approve_draft signal")
-    sub.add_parser("stop", help="stop the three agent subprocesses")
-    sub.add_parser("reset", help="stop agents and wipe all demo state")
+    start_p.add_argument("--crash-after", choices=["research", "write"], default=None,
+                         help="kill the worker right after this step is recorded")
+    sub.add_parser("status", help="print the run's status")
+    sub.add_parser("resume", help="start a fresh worker on the run")
+    approve_p = sub.add_parser("approve", help="approve the draft")
+    approve_p.add_argument("--reject", action="store_true")
+    sub.add_parser("stop", help="stop the three agent processes")
+    sub.add_parser("reset", help="stop agents and delete all demo state")
 
     args = parser.parse_args()
     match args.command:
         case "start":
             asyncio.run(_cmd_start(args.topic, args.crash_after))
         case "status":
-            asyncio.run(_cmd_status())
+            asyncio.run(_report())
         case "resume":
             asyncio.run(_cmd_resume())
         case "approve":
-            asyncio.run(_cmd_approve())
+            asyncio.run(_cmd_approve(args.reject))
         case "stop":
             _cmd_stop()
         case "reset":
