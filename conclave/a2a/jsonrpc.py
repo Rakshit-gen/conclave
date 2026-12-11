@@ -160,7 +160,7 @@ async def _list_tasks(self: JsonRpcDispatcher, params: dict) -> dict:
 
 
 async def _cancel_task(self: JsonRpcDispatcher, params: dict) -> dict:
-    task = self.runner.cancel(params["id"])
+    task = await self.runner.cancel(params["id"])
     if task is None:
         raise TaskNotFoundError(params["id"])
     return task.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -168,6 +168,7 @@ async def _cancel_task(self: JsonRpcDispatcher, params: dict) -> dict:
 
 async def _create_push_config(self: JsonRpcDispatcher, params: dict) -> dict:
     config = TaskPushNotificationConfig.model_validate(params)
+    self.runner.notifier.validate(config)
     self.push_configs.put(config.task_id or "", config)
     return config.model_dump(mode="json", by_alias=True, exclude_none=True)
 

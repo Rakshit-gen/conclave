@@ -87,3 +87,42 @@ async def test_subscribing_to_an_unknown_task_returns_404():
         async for _ in client.subscribe_task("does-not-exist"):
             pass
     assert excinfo.value.response.status_code == 404
+
+
+async def test_cancel_stops_the_handler_and_stays_canceled():
+    started = asyncio.Event()
+    finished = []
+
+    async def slow_handler(message: Message) -> list[Part]:
+        started.set()
+        await asyncio.sleep(5)
+        finished.append(1)
+        return [Part.of_text("too late")]
+
+    server = AgentServer(make_card(), slow_handler)
+    client = client_for(server)
+    task = await client.send_message(
+        Message(role=Role.USER, parts=[Part.of_text("go")]),
+        configuration=SendMessageConfiguration(return_immediately=True),
+    )
+    await started.wait()
+    canceled = await client.cancel_task(task.id)
+    assert canceled.status.state == TaskState.CANCELED
+    await asyncio.sleep(0.05)
+    assert (await client.get_task(task.id)).status.state == TaskState.CANCELED
+    assert finished == []
+
+
+async def test_resending_a_message_id_returns_the_same_task():
+    calls = []
+
+    async def handler(message: Message) -> list[Part]:
+        calls.append(1)
+        return [Part.of_text("once")]
+
+    server = AgentServer(make_card(), handler)
+    client = client_for(server)
+    message = Message(role=Role.USER, parts=[Part.of_text("go")])
+    first = await client.send_message(message)
+    second = await client.send_message(message)
+    assert first.id == second.id and calls == [1]
