@@ -22,6 +22,7 @@ from .push import (
     InMemoryPushNotificationStore,
     PushNotificationStore,
     PushNotifier,
+    UnsafeWebhookURL,
 )
 from .runner import AgentHandler, TaskAlreadyTerminalError, TaskNotFoundError, TaskRunner
 from .tasks import InMemoryTaskStore, TaskStore
@@ -89,9 +90,12 @@ class AgentServer:
             if request.configuration is not None:
                 push_config = request.configuration.task_push_notification_config
                 return_immediately = request.configuration.return_immediately
-            task = await self.runner.run(
-                request.message, push_config=push_config, return_immediately=return_immediately
-            )
+            try:
+                task = await self.runner.run(
+                    request.message, push_config=push_config, return_immediately=return_immediately
+                )
+            except UnsafeWebhookURL as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
             return task.model_dump(by_alias=True, exclude_none=True)
 
         @app.post("/message:stream")
@@ -130,7 +134,7 @@ class AgentServer:
         @app.post("/tasks/{task_id}:cancel")
         async def cancel_task(task_id: str, http_request: Request) -> dict:
             self._require_auth(http_request)
-            task = self.runner.cancel(task_id)
+            task = await self.runner.cancel(task_id)
             if task is None:
                 raise HTTPException(status_code=404, detail=f"no such task {task_id!r}")
             return task.model_dump(by_alias=True, exclude_none=True)
@@ -141,6 +145,10 @@ class AgentServer:
         ) -> dict:
             self._require_auth(http_request)
             config = config.model_copy(update={"task_id": task_id})
+            try:
+                self.runner.notifier.validate(config)
+            except UnsafeWebhookURL as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
             self.push_configs.put(task_id, config)
             return config.model_dump(by_alias=True, exclude_none=True)
 

@@ -58,7 +58,7 @@ class TaskRunner:
         self.push_configs = push_configs
         self.notifier = notifier
         self._subscribers: dict[str, list[asyncio.Queue[StreamResponse]]] = {}
-        self._background: set[asyncio.Task] = set()
+        self._running: dict[str, asyncio.Task] = {}
 
     def get(self, task_id: str) -> Task | None:
         return self.tasks.get(task_id)
@@ -66,14 +66,25 @@ class TaskRunner:
     def list(self) -> list[Task]:
         return self.tasks.list()
 
-    def cancel(self, task_id: str) -> Task | None:
+    async def cancel(self, task_id: str) -> Task | None:
+        """Stop the handler and move the task to CANCELED. Canceling a task
+        that already finished returns it unchanged."""
         task = self.tasks.get(task_id)
         if task is None:
             return None
-        if not task.status.state.is_terminal:
-            task = task.model_copy(update={"status": TaskStatus(state=TaskState.CANCELED)})
-            self.tasks.put(task)
-        return task
+        if task.status.state.is_terminal:
+            return task
+        background = self._running.get(task_id)
+        if background is not None:
+            background.cancel()
+            try:
+                await background
+            except asyncio.CancelledError:
+                pass
+            return self.tasks.get(task_id)
+        canceled = task.model_copy(update={"status": TaskStatus(state=TaskState.CANCELED)})
+        await self._put_and_notify(canceled, _status_event(canceled))
+        return canceled
 
     async def _put_and_notify(self, task: Task, event: StreamResponse) -> None:
         self.tasks.put(task)
@@ -100,6 +111,10 @@ class TaskRunner:
 
         try:
             parts = await self.handler(message)
+        except asyncio.CancelledError:
+            canceled = working.model_copy(update={"status": TaskStatus(state=TaskState.CANCELED)})
+            await self._put_and_notify(canceled, _status_event(canceled))
+            return canceled
         except Exception as exc:  # noqa: BLE001 — reported as a failed Task, not swallowed
             reply = Message(
                 context_id=task.context_id,
@@ -149,8 +164,8 @@ class TaskRunner:
         self, task: Task, message: Message, push_config: TaskPushNotificationConfig | None
     ) -> asyncio.Task:
         background = asyncio.create_task(self._execute(task, message, push_config))
-        self._background.add(background)
-        background.add_done_callback(self._background.discard)
+        self._running[task.id] = background
+        background.add_done_callback(lambda _: self._running.pop(task.id, None))
         return background
 
     async def run(
@@ -159,6 +174,17 @@ class TaskRunner:
         push_config: TaskPushNotificationConfig | None = None,
         return_immediately: bool = False,
     ) -> Task:
+        existing = self.tasks.find_by_message(message.message_id)
+        if existing is not None:
+            # A retry of a message we already accepted (the caller timed out,
+            # or its process restarted). Hand back the same task instead of
+            # doing the work twice.
+            running = self._running.get(existing.id)
+            if running is None or return_immediately:
+                return self.tasks.get(existing.id) or existing
+            return await asyncio.shield(running)
+        if push_config is not None:
+            self.notifier.validate(push_config)
         task = Task(
             context_id=message.context_id,
             status=TaskStatus(state=TaskState.SUBMITTED),
@@ -168,7 +194,7 @@ class TaskRunner:
         background = self._spawn(task, message, push_config)
         if return_immediately:
             return task
-        return await background
+        return await asyncio.shield(background)
 
     async def stream(self, message: Message) -> AsyncIterator[StreamResponse]:
         """A fresh task, streamed from creation — combines `run()`'s task
@@ -198,19 +224,29 @@ class TaskRunner:
         `run(..., return_immediately=True)`). Per spec, only valid while
         the task is not yet in a terminal state.
         """
-        task = self.tasks.get(task_id)
-        if task is None:
-            raise TaskNotFoundError(task_id)
-        if task.status.state.is_terminal:
-            raise TaskAlreadyTerminalError(task_id)
-
+        # Register before looking at the state, so a transition that lands
+        # in between is queued for us rather than missed.
         queue: asyncio.Queue[StreamResponse] = asyncio.Queue()
         self._subscribers.setdefault(task_id, []).append(queue)
+        task = self.tasks.get(task_id)
+        if task is None or task.status.state.is_terminal:
+            self._subscribers[task_id].remove(queue)
+            if task is None:
+                raise TaskNotFoundError(task_id)
+            raise TaskAlreadyTerminalError(task_id)
         try:
             async for event in _drain_until_terminal(queue):
                 yield event
         finally:
             self._subscribers[task_id].remove(queue)
+
+
+def _status_event(task: Task) -> StreamResponse:
+    return StreamResponse(
+        status_update=TaskStatusUpdateEvent(
+            task_id=task.id, context_id=task.context_id or "", status=task.status
+        )
+    )
 
 
 async def _drain_until_terminal(

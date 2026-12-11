@@ -24,7 +24,7 @@ from .models import AgentCard, Message, Task, TaskPushNotificationConfig
 from .proto import a2a_pb2 as pb
 from .proto import a2a_pb2_grpc as pb_grpc
 from .proto.convert import from_proto, to_proto
-from .push import PushNotificationStore
+from .push import PushNotificationStore, UnsafeWebhookURL
 from .runner import TaskAlreadyTerminalError, TaskNotFoundError, TaskRunner
 
 
@@ -81,7 +81,7 @@ class A2AGrpcServicer(pb_grpc.A2AServiceServicer):
 
     async def CancelTask(self, request: pb.CancelTaskRequest, context) -> pb.Task:
         await self._require_auth(context)
-        task = self.runner.cancel(request.id)
+        task = await self.runner.cancel(request.id)
         if task is None:
             await context.abort(grpc.StatusCode.NOT_FOUND, f"no such task {request.id!r}")
         return to_proto(task, pb.Task)
@@ -105,6 +105,10 @@ class A2AGrpcServicer(pb_grpc.A2AServiceServicer):
     ) -> pb.TaskPushNotificationConfig:
         await self._require_auth(context)
         config = from_proto(request, TaskPushNotificationConfig)
+        try:
+            self.runner.notifier.validate(config)
+        except UnsafeWebhookURL as exc:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
         self.push_configs.put(config.task_id or "", config)
         return to_proto(config, pb.TaskPushNotificationConfig)
 
