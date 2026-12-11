@@ -139,6 +139,8 @@ def _cmd_stop() -> None:
 
 def _cmd_reset() -> None:
     _cmd_stop()
+    if os.environ.get("CONCLAVE_DATABASE_URL"):
+        return  # someone else's database: don't wipe it
     engine.store.close()
     if RUN_DIR.exists():
         shutil.rmtree(RUN_DIR)
