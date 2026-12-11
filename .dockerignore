@@ -1,0 +1,9 @@
+.venv
+bench
+web
+tests
+docs
+**/__pycache__
+**/.run
+*.db
+.git
