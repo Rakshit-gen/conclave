@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "conclave"
-version = "0.1.0"
-description = "A durable multi-agent orchestrator: event-sourced workflow execution with a from-scratch A2A protocol implementation for cross-agent task delegation."
+version = "0.2.0"
+description = "Durable agent workflows on Postgres, with human approvals and A2A delegation."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -27,8 +27,14 @@ packages = ["conclave"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+timeout = 120
 
 [project.optional-dependencies]
+postgres = [
+    "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.2",
+]
 grpc = [
     "grpcio>=1.83",
     "protobuf>=5.28",
@@ -36,6 +42,10 @@ grpc = [
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
+    "pytest-timeout>=2.3",
+    "hypothesis>=6.100",
+    "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.2",
     "ruff>=0.6",
     "grpcio>=1.83",
     "grpcio-tools>=1.83",
@@ -48,3 +58,6 @@ extend-exclude = ["conclave/a2a/proto/a2a_pb2.py", "conclave/a2a/proto/a2a_pb2.p
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]

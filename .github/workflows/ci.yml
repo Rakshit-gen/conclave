@@ -6,17 +6,28 @@ on:
   pull_request:
 
 jobs:
-  test:
+  python:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: conclave_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      CONCLAVE_TEST_POSTGRES: postgresql://postgres:postgres@localhost:5432/conclave_test
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-
+          python-version: ${{ matrix.python }}
+          cache: pip
       - run: pip install -e ".[dev]"
-
       - run: ruff check .
-
       - run: pytest -q
