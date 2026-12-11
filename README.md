@@ -184,6 +184,28 @@ are delivered off the task's critical path, retried, and refused if they
 resolve to private or link-local addresses. `docs/a2a-spec-notes.md` maps the
 spec to the code field by field.
 
+## Benchmarks
+
+Conclave and DBOS Transact on the same local Postgres 14 (Apple M4, default
+Postgres settings), with no-op steps so the numbers measure engine overhead
+only. Each figure is the median of 3 runs, and every run completed all of
+its workflows. Measured 2026-12-11.
+
+| Workload (4 worker processes) | Conclave steady steps/s | DBOS steady steps/s | Conclave p99 run latency | DBOS p99 run latency |
+|---|---:|---:|---:|---:|
+| 5000 runs × 5 steps, 64 in flight each | 6,515 | 1,685 | 4.0s | 15.5s |
+| 5000 runs × 5 steps, 128 in flight each | 6,455 | 1,758 | 3.9s | 15.2s |
+| 2000 runs × 20 steps, 128 in flight each | 10,019 | 1,653 | 4.5s | 25.3s |
+
+```bash
+CONCLAVE_BENCH_PG=postgresql://localhost sh bench/run.sh
+```
+
+These are local, synthetic numbers, not production figures.
+[`bench/README.md`](bench/README.md) covers the setup, the DBOS tuning I
+tried, the run-to-run spread, and what isn't covered (Temporal and Restate
+weren't benchmarked).
+
 ## What it doesn't do (yet)
 
 - The SDK is Python only.
