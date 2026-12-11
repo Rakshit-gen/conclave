@@ -1,0 +1,30 @@
+# Render Blueprint: the API, one worker, and Postgres.
+# Set CONCLAVE_BOOTSTRAP_KEY yourself (ck_<12 hex>_<long secret>); it becomes
+# the first owner key. Workers are a paid service type on Render.
+databases:
+  - name: conclave-db
+    plan: basic-256mb
+    databaseName: conclave
+
+services:
+  - type: web
+    name: conclave-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /readyz
+    envVars:
+      - key: CONCLAVE_DATABASE_URL
+        fromDatabase: { name: conclave-db, property: connectionString }
+      - key: CONCLAVE_BOOTSTRAP_KEY
+        sync: false
+      - key: CONCLAVE_METRICS_TOKEN
+        generateValue: true
+
+  - type: worker
+    name: conclave-worker
+    runtime: docker
+    plan: starter
+    dockerCommand: conclave worker examples.quickstart:engine --concurrency 32
+    envVars:
+      - key: CONCLAVE_DATABASE_URL
+        fromDatabase: { name: conclave-db, property: connectionString }
