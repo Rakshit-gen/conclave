@@ -47,7 +47,7 @@ conclave worker myapp.flows:engine --concurrency 64
 ## Getting started
 
 ```bash
-pip install "conclave[postgres]"   # or `pip install -e ".[dev]"` from a checkout
+pip install "conclave[postgres] @ git+https://github.com/Rakshit-gen/conclave"
 createdb conclave
 
 export CONCLAVE_DATABASE_URL=postgresql://localhost/conclave
@@ -55,6 +55,10 @@ conclave keys create --name me --role owner   # prints ck_..., shown once
 conclave server                                # API on :8233, docs at /docs
 conclave worker examples.quickstart:engine     # in another terminal
 ```
+
+It isn't on PyPI: the `conclave` name there belongs to an unrelated
+project, so install from GitHub as above, or `pip install -e ".[dev]"` from a
+checkout.
 
 SQLite works too (`CONCLAVE_DATABASE_URL=conclave.db`) for local development
 and tests. It's the same schema and the same code paths, but with one writer
