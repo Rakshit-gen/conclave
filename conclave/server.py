@@ -315,6 +315,11 @@ def build_app(
         return {"items": await run(store.calls, p.namespace, workflow_id=workflow_id,
                                    agent_url=agent_url, limit=limit)}
 
+    @app.get("/v1/topology")
+    async def topology(p: Principal = viewer, window: int = Query(default=86400, ge=300,
+                                                                   le=30 * 86400)) -> dict:
+        return await run(store.topology, p.namespace, window)
+
     # -- operations ------------------------------------------------------
 
     @app.get("/v1/overview")

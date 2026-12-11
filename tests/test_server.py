@@ -143,3 +143,17 @@ async def test_metrics(app, store):
         text = (await c.get("/metrics")).text
     assert 'conclave_workflows{namespace="default",status="pending"} 1' in text
     assert 'conclave_backlog{workflow="wf"} 1' in text
+
+
+async def test_topology_counts_delegations_and_children(app, store):
+    store.create("default", "p1", "research", None)
+    store.create("default", "c1", "summarize", None, parent_id="p1", parent_cid="0")
+    store.create("default", "c2", "summarize", None, parent_id="p1", parent_cid="1")
+    store.record_call("default", "p1", "2", "http://writer", "m1", "completed")
+    store.record_call("default", "p1", "3", "http://writer", "m2", "failed")
+    async with client(app) as c:
+        edges = (await c.get("/v1/topology")).json()["edges"]
+    by_kind = {e["kind"]: e for e in edges}
+    assert by_kind["starts"]["source"] == "research" and by_kind["starts"]["total"] == 2
+    assert by_kind["delegates"]["target"] == "http://writer"
+    assert by_kind["delegates"]["outcomes"] == {"completed": 1, "failed": 1}

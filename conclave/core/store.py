@@ -988,6 +988,35 @@ class Store:
             for r in rows
         ]
 
+    def topology(self, namespace: str, window: float = 86400) -> dict:
+        """Who calls whom over the last `window` seconds: workflow-to-agent
+        edges from recorded A2A calls and parent-to-child edges from child
+        workflows, each counted per outcome."""
+        since = time.time() - window
+        with self._tx() as cur:
+            cur.execute(
+                "SELECT f.name, c.agent_url, c.state, COUNT(*) FROM a2a_calls c"
+                " JOIN workflows f ON f.namespace = c.namespace AND f.id = c.workflow_id"
+                " WHERE c.namespace = ? AND c.updated_at >= ? GROUP BY f.name, c.agent_url, c.state",
+                (namespace, since),
+            )
+            calls = cur.fetchall()
+            cur.execute(
+                "SELECT p.name, c.name, c.status, COUNT(*) FROM workflows c"
+                " JOIN workflows p ON p.namespace = c.namespace AND p.id = c.parent_id"
+                " WHERE c.namespace = ? AND c.updated_at >= ? GROUP BY p.name, c.name, c.status",
+                (namespace, since),
+            )
+            children = cur.fetchall()
+        edges: dict[tuple[str, str, str], dict] = {}
+        for kind, rows in (("delegates", calls), ("starts", children)):
+            for src, dst, outcome, n in rows:
+                edge = edges.setdefault((kind, src, dst), {
+                    "kind": kind, "source": src, "target": dst, "total": 0, "outcomes": {}})
+                edge["total"] += n
+                edge["outcomes"][outcome] = n
+        return {"window": window, "edges": list(edges.values())}
+
     def queue_depth(self, namespace: str | None = None) -> dict[str, int]:
         """Runnable-now runs per workflow name: the backlog workers haven't
         picked up yet."""
