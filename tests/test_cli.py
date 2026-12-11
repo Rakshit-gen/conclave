@@ -1,113 +1,85 @@
-import asyncio
-import subprocess
-import sys
-import time
-from pathlib import Path
+"""The CLI against a real server on a real port."""
 
-import httpx
+import asyncio
+import socket
+import threading
+import time
+
+import pytest
+import uvicorn
 from typer.testing import CliRunner
 
+from conclave import Engine, Store, Worker, approval, step
 from conclave.cli import app
-from conclave.core import Runtime, SQLiteEventStore, step
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from conclave.server import build_app, create_key
 
 runner = CliRunner()
 
 
-async def _add(a: int, b: int) -> int:
-    return a + b
+def _port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
-async def two_step_workflow(input_: dict) -> int:
-    total = await step(_add, input_["a"], input_["b"], name="add")
-    return await step(_add, total, 1, name="increment")
+@pytest.fixture
+def env(tmp_path):
+    db = tmp_path / "c.db"
+    store = Store.open(db)
+    key = create_key(store, "default", "tester", "owner")
+    port = _port()
+    server = uvicorn.Server(uvicorn.Config(build_app(store), port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.01)
+    yield {"CONCLAVE_URL": f"http://127.0.0.1:{port}", "CONCLAVE_API_KEY": key, "db": db,
+           "store": store}
+    server.should_exit = True
+    thread.join()
 
 
-def _seed_db(tmp_path):
-    db_path = tmp_path / "conclave.db"
-    store = SQLiteEventStore(db_path)
-    runtime = Runtime(store)
-    runtime.register("two_step", two_step_workflow)
-    asyncio.run(runtime.start("two_step", "wf-cli", {"a": 2, "b": 3}))
-    store.close()
-    return db_path
+def cli(env, *args):
+    result = runner.invoke(app, list(args), env={k: v for k, v in env.items()
+                                                 if k.startswith("CONCLAVE")})
+    return result
 
 
-def test_status_reports_a_completed_workflow(tmp_path):
-    db_path = _seed_db(tmp_path)
+def test_start_show_approve_round_trip(env):
+    engine = Engine(env["store"])
 
-    result = runner.invoke(app, ["status", "wf-cli", "--db", str(db_path)])
+    @engine.workflow()
+    async def release(inp):
+        await step(lambda: "built", name="build")
+        d = await approval("prod", prompt=f"Release {inp}?")
+        return d.approved
 
-    assert result.exit_code == 0
-    assert "status: completed" in result.stdout
-    assert "6" in result.stdout
+    started = cli(env, "start", "release", "--input", '"v2"', "--id", "r1")
+    assert started.exit_code == 0, started.output
+    assert started.output.strip() == "r1"
+    asyncio.run(Worker(engine).drain())
 
+    shown = cli(env, "show", "r1")
+    assert "suspended" in shown.output and "build" in shown.output and "prod" in shown.output
+    assert "Release v2?" in cli(env, "approvals").output
+    assert cli(env, "approve", "r1", "prod", "--comment", "ok").output.strip() == "approved"
+    asyncio.run(Worker(engine).drain())
 
-def test_status_exits_nonzero_for_unknown_workflow(tmp_path):
-    db_path = tmp_path / "empty.db"
-
-    result = runner.invoke(app, ["status", "does-not-exist", "--db", str(db_path)])
-
-    assert result.exit_code == 1
-
-
-def test_history_lists_every_recorded_event_in_order(tmp_path):
-    db_path = _seed_db(tmp_path)
-
-    result = runner.invoke(app, ["history", "wf-cli", "--db", str(db_path)])
-
-    assert result.exit_code == 0
-    lines = [line for line in result.stdout.splitlines() if line.strip()]
-    assert len(lines) == 4  # STARTED, STEP add, STEP increment, COMPLETED
-    assert "WORKFLOW_STARTED" in lines[0]
-    assert "WORKFLOW_COMPLETED" in lines[-1]
+    listed = cli(env, "ls")
+    assert "r1" in listed.output and "completed" in listed.output
+    assert "WORKFLOW_COMPLETED" in cli(env, "events", "r1").output
 
 
-def test_list_shows_every_workflow_id_in_the_store(tmp_path):
-    db_path = tmp_path / "conclave.db"
-    store = SQLiteEventStore(db_path)
-    runtime = Runtime(store)
-    runtime.register("two_step", two_step_workflow)
-
-    asyncio.run(runtime.start("two_step", "wf-a", {"a": 1, "b": 1}))
-    asyncio.run(runtime.start("two_step", "wf-b", {"a": 2, "b": 2}))
-    store.close()
-
-    result = runner.invoke(app, ["list", "--db", str(db_path)])
-
-    assert result.exit_code == 0
-    assert "wf-a" in result.stdout
-    assert "wf-b" in result.stdout
+def test_errors_are_readable(env):
+    missing = cli(env, "show", "nope")
+    assert missing.exit_code == 1 and "404" in missing.output
+    bad_key = runner.invoke(app, ["ls"], env={"CONCLAVE_URL": env["CONCLAVE_URL"],
+                                              "CONCLAVE_API_KEY": "ck_x_y"})
+    assert bad_key.exit_code == 1 and "401" in bad_key.output
 
 
-def test_agent_card_command_prints_the_discovered_card():
-    # `CliRunner.invoke` runs the CLI's own asyncio.run() from a plain sync
-    # call, so the agent under test has to be a real subprocess rather than
-    # a server sharing this test's (nonexistent) event loop.
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "examples.pipeline.serve", "researcher", "9101"],
-        cwd=REPO_ROOT,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    try:
-        deadline = time.monotonic() + 10.0
-        with httpx.Client() as probe:
-            card_url = "http://127.0.0.1:9101/.well-known/agent-card.json"
-            while time.monotonic() < deadline:
-                try:
-                    if probe.get(card_url).status_code == 200:
-                        break
-                except httpx.TransportError:
-                    time.sleep(0.05)
-            else:
-                raise RuntimeError("researcher agent did not become ready in time")
-
-        result = runner.invoke(app, ["agent-card", "http://127.0.0.1:9101"])
-    finally:
-        proc.kill()
-        proc.wait()
-
-    assert result.exit_code == 0
-    assert '"name": "Researcher"' in result.stdout
+def test_keys_create_writes_to_the_database(env):
+    out = runner.invoke(app, ["keys", "create", "--name", "ci", "--role", "viewer",
+                              "--db", str(env["db"])])
+    assert out.exit_code == 0 and out.output.startswith("ck_")
+    assert "ci" in cli(env, "keys", "ls").output
