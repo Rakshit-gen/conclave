@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import json
 import multiprocessing as mp
+import os
 import statistics
 import time
 
@@ -23,8 +24,12 @@ import sqlalchemy as sa
 def worker_proc(db, concurrency, total, deadline):
     from dbos import DBOS
 
-    DBOS(config={"name": "bench", "system_database_url": db, "sys_db_pool_size": int(__import__("os").environ.get("DBOS_POOL", "10")),
-                 "log_level": "WARNING"})
+    DBOS(config={
+        "name": "bench",
+        "system_database_url": db,
+        "sys_db_pool_size": int(os.environ.get("DBOS_POOL", "10")),
+        "log_level": "WARNING",
+    })
 
     @DBOS.step()
     async def noop(i: int) -> None:
@@ -37,7 +42,8 @@ def worker_proc(db, concurrency, total, deadline):
         return n
 
     DBOS.launch()
-    DBOS.register_queue("bench", worker_concurrency=concurrency, polling_interval_sec=float(__import__("os").environ.get("DBOS_POLL", "0.01")))
+    poll = float(os.environ.get("DBOS_POLL", "0.01"))
+    DBOS.register_queue("bench", worker_concurrency=concurrency, polling_interval_sec=poll)
     engine = sa.create_engine(db.replace("postgresql://", "postgresql+psycopg://"))
     while time.time() < deadline:
         with engine.connect() as c:

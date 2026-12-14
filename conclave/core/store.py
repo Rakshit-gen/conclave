@@ -997,7 +997,8 @@ class Store:
             cur.execute(
                 "SELECT f.name, c.agent_url, c.state, COUNT(*) FROM a2a_calls c"
                 " JOIN workflows f ON f.namespace = c.namespace AND f.id = c.workflow_id"
-                " WHERE c.namespace = ? AND c.updated_at >= ? GROUP BY f.name, c.agent_url, c.state",
+                " WHERE c.namespace = ? AND c.updated_at >= ?"
+                " GROUP BY f.name, c.agent_url, c.state",
                 (namespace, since),
             )
             calls = cur.fetchall()
