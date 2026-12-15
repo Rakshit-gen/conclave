@@ -3,7 +3,8 @@
     python bench/conclave_bench.py --db postgresql://localhost/bench \
         --workflows 2000 --steps 5 --workers 4 --concurrency 64
 
-Each workflow runs `steps` sequential no-op steps. All workflows are enqueued
+Each workflow runs `steps` sequential steps: no-ops, or with --step-ms a
+fixed wait like a call to a model or an API. All workflows are enqueued
 first, then the workers start, so this measures the engine, not the client.
 Latency is per workflow, from enqueue to completion as recorded in the
 database (created_at to the final updated_at).
@@ -23,20 +24,25 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from conclave import Engine, Store, Worker, step  # noqa: E402
 
 
-def build(db):
+def build(db, step_ms=0):
     engine = Engine(db)
+
+    async def wait():
+        await asyncio.sleep(step_ms / 1000)
+
+    work = wait if step_ms else (lambda: None)
 
     @engine.workflow()
     async def bench(n):
         for i in range(n):
-            await step(lambda: None, name=f"s{i}")
+            await step(work, name=f"s{i}")
         return n
 
     return engine
 
 
-def worker_proc(db, concurrency, stop_at, total):
-    engine = build(db)
+def worker_proc(db, concurrency, stop_at, total, step_ms):
+    engine = build(db, step_ms)
     w = Worker(engine, concurrency=concurrency, poll=0.01)
 
     async def main():
@@ -67,6 +73,7 @@ def main():
     p.add_argument("--steps", type=int, default=5)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--concurrency", type=int, default=64)
+    p.add_argument("--step-ms", type=int, default=0, help="each step waits this long")
     a = p.parse_args()
 
     store = Store.open(a.db)
@@ -79,8 +86,8 @@ def main():
     enqueue = time.time() - t0
 
     start = time.time()
-    procs = [mp.Process(target=worker_proc, args=(a.db, a.concurrency, start + 600, a.workflows))
-             for _ in range(a.workers)]
+    args = (a.db, a.concurrency, start + 600, a.workflows, a.step_ms)
+    procs = [mp.Process(target=worker_proc, args=args) for _ in range(a.workers)]
     for pr in procs:
         pr.start()
     for pr in procs:
@@ -97,6 +104,7 @@ def main():
         "steps_per_workflow": a.steps,
         "workers": a.workers,
         "concurrency": a.concurrency,
+        "step_ms": a.step_ms,
         "completed": len(done),
         "seconds": round(elapsed, 2),
         "workflows_per_s": round(len(done) / elapsed, 1),

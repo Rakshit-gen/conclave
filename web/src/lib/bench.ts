@@ -6,7 +6,7 @@ import path from "node:path";
 export type BenchRun = {
   engine: "conclave" | "dbos"; workflows: number; steps_per_workflow: number; workers: number; concurrency: number;
   completed: number; seconds: number; steps_per_s: number; steady_steps_per_s: number; enqueue_per_s: number;
-  completion_p50_s: number; completion_p99_s: number;
+  completion_p50_s: number; completion_p99_s: number; step_ms?: number;
 };
 
 export type BenchRow = {
@@ -24,6 +24,7 @@ export function loadBench(): BenchRow[] {
   const runs = readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as BenchRun);
   const groups = new Map<string, BenchRun[]>();
   for (const r of runs) {
+    if (r.step_ms) continue; // timed-step runs are a separate comparison, in the README
     const key = `${r.workflows} runs × ${r.steps_per_workflow} steps, ${r.workers} workers × ${r.concurrency}|${r.engine}`;
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }

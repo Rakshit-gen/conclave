@@ -24,6 +24,8 @@ def groups(path):
         r = json.loads(line)
         if r["completed"] != r["workflows"]:
             raise SystemExit(f"incomplete run in results: {r}")
+        if r.get("step_ms", 0):
+            continue  # the chart is the no-op grid; timed steps are in the README table
         key = (r["workflows"], r["steps_per_workflow"], r["concurrency"])
         g[key, r["engine"]].append(r)
     return g

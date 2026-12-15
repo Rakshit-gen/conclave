@@ -6,7 +6,8 @@
 Workflows are enqueued on a DBOS queue with DBOSClient before any worker
 starts. Each worker process launches DBOS with the queue registered at
 `worker_concurrency=concurrency` and a 10ms polling interval (the default is
-1s, which would make DBOS look slower than it is). Steps are async no-ops.
+1s, which would make DBOS look slower than it is). Steps are async no-ops, or
+wait --step-ms like a call to a model or an API.
 Timing comes from DBOS's own workflow_status table.
 """
 
@@ -21,7 +22,7 @@ import time
 import sqlalchemy as sa
 
 
-def worker_proc(db, concurrency, total, deadline):
+def worker_proc(db, concurrency, total, deadline, step_ms):
     from dbos import DBOS
 
     DBOS(config={
@@ -33,7 +34,8 @@ def worker_proc(db, concurrency, total, deadline):
 
     @DBOS.step()
     async def noop(i: int) -> None:
-        return None
+        if step_ms:
+            await asyncio.sleep(step_ms / 1000)
 
     @DBOS.workflow(name="bench")
     async def bench(n: int) -> int:
@@ -78,6 +80,7 @@ def main():
     p.add_argument("--steps", type=int, default=5)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--concurrency", type=int, default=64)
+    p.add_argument("--step-ms", type=int, default=0, help="each step waits this long")
     a = p.parse_args()
 
     engine = sa.create_engine(a.db.replace("postgresql://", "postgresql+psycopg://"))
@@ -99,7 +102,8 @@ def main():
 
     start = time.time()
     ctx = mp.get_context("spawn")
-    procs = [ctx.Process(target=worker_proc, args=(a.db, a.concurrency, a.workflows, start + 600))
+    procs = [ctx.Process(target=worker_proc, args=(a.db, a.concurrency, a.workflows, start + 600,
+                                                          a.step_ms))
              for _ in range(a.workers)]
     for pr in procs:
         pr.start()
@@ -120,6 +124,7 @@ def main():
         "steps_per_workflow": a.steps,
         "workers": a.workers,
         "concurrency": a.concurrency,
+        "step_ms": a.step_ms,
         "completed": len(done),
         "seconds": round(elapsed, 2),
         "workflows_per_s": round(len(done) / elapsed, 1),
@@ -129,7 +134,6 @@ def main():
         "completion_p99_s": round(q[98], 3),
         "steady_steps_per_s": steady(lat, a.steps),
     }))
-    _ = asyncio
 
 
 if __name__ == "__main__":
