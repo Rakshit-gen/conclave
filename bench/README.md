@@ -43,6 +43,57 @@ to 1,894 in the same row).
 `results.jsonl` has every run, and `python bench/chart.py` redraws
 `chart.svg` from it (`run.sh` does this at the end).
 
+## Steps that take time (2026-12-15)
+
+The same harness with `--step-ms`: each step awaits `asyncio.sleep` for that
+long, like a call to a model or an API. 2000 runs × 5 steps, 4 workers × 128
+in flight, so at most 512 steps can be running at once and the best possible
+rate is 512 ÷ the wait. Medians of 3 runs, every run completed.
+
+| Each step waits | Engine | Steady steps/s | Share of 512 ÷ wait | Run latency p50 | Run latency p99 |
+|---|---|---:|---:|---:|---:|
+| 20 ms | Conclave | 4,796 | 19% of 25,600 | 1.4s | 2.5s |
+| | DBOS | 1,139 | 4% | 6.7s | 10.6s |
+| 100 ms | Conclave | 4,029 | 79% of 5,120 | 1.6s | 2.9s |
+| | DBOS | 1,108 | 22% | 6.9s | 10.9s |
+
+Spread between runs was at most 12% for either engine. DBOS stayed between
+1,000 and 1,900 steps/s across every workload here, with or without waits,
+which suggests a limit in how fast it dequeues or records steps rather than
+in the steps themselves. I haven't profiled it to confirm that.
+
+## Recovery after a crash (2026-12-15)
+
+`recovery_bench.py`, Conclave only. Worker A claims 100 runs, each a chain of
+100 ms steps. Worker B is already running with nothing to do. A is SIGKILLed
+at a random moment between one third and two thirds of a lease after it
+claimed, which lands between two of its renewals (it renews every lease ÷ 3).
+Every step appends a line to a file before doing its work, so the file
+records every execution, including ones whose result was never saved.
+
+| Lease | Killed after | Wait until each run's next step started on B | Steps run twice | Runs completed |
+|---|---|---:|---:|---:|
+| 30 s (default) | 14.3s, 14.7s, 12.6s | 25.4s to 27.5s | 100, 100, 100 | 300 of 300 |
+| 10 s | 5.5s, 5.4s, 5.1s | 7.9s to 8.4s | 100, 100, 100 | 300 of 300 |
+| 3 s | 1.3s, 1.8s, 1.0s | 2.3s to 3.1s | 100, 100, 99 | 300 of 300 |
+
+- **Wait** is the lease minus the time since A's last renewal, plus up to
+  0.2s for B's next poll. All runs on a worker share one renewal loop, so
+  within one kill every run waited almost exactly as long (within 0.1s).
+- **Steps run twice**: never more than one per run, the step that was in
+  flight when A died. Its result wasn't saved, so B ran it again; this is the
+  at-least-once gap that `idempotency_key()` exists for. No step with a saved
+  result ran again. In one kill a run had just saved its step, so 99.
+- A shorter lease recovers faster but costs one renewal write per run every
+  lease ÷ 3. A cleanly stopped worker releases its runs at once and doesn't
+  wait out the lease; this measures the crash case.
+- DBOS isn't in this table. As far as I can tell from its docs, a dead
+  process's workflows are recovered when an executor with the same id
+  restarts, or through its hosted service, so the setup isn't the same and a
+  side-by-side number would mislead.
+
+`recovery.jsonl` has every kill.
+
 ## Setup
 
 - Apple M4 (10 cores), 16 GB RAM, macOS (Darwin 27.2, arm64)
@@ -86,8 +137,9 @@ the gap as measured on this workload, not explained.
 
 - Temporal and Restate run as separate servers, and their single-node dev
   modes aren't comparable to a production setup. I haven't benchmarked them.
-- Steps with real latency, large payloads, or very long histories (Conclave
-  replays the whole history on each drive; see the README's limits section).
+- Large payloads, very long histories (Conclave replays the whole history on
+  each drive; see the README's limits section), and steps longer than 100 ms.
+- Postgres on a separate machine. Everything here ran on one laptop.
 
 ## Reproduce
 
@@ -97,13 +149,16 @@ python -m venv bench/.venv-dbos && bench/.venv-dbos/bin/pip install dbos==3.7.0 
 CONCLAVE_BENCH_PG=postgresql://localhost sh bench/run.sh   # appends to bench/results.jsonl
 ```
 
-One configuration on its own:
+One configuration on its own (add `--step-ms 100` for timed steps):
 
 ```bash
 .venv/bin/python bench/conclave_bench.py --db postgresql://localhost/bench \
   --workflows 5000 --steps 5 --workers 4 --concurrency 128
 DBOS_POOL=20 bench/.venv-dbos/bin/python bench/dbos_bench.py --db postgresql://localhost/bench_dbos \
   --workflows 5000 --steps 5 --workers 4 --concurrency 128
+.venv/bin/python bench/recovery_bench.py --db postgresql://localhost/bench --lease 30
 ```
 
-The whole grid takes about 20 minutes and keeps every core busy.
+The whole grid takes about 30 minutes and keeps every core busy. A small
+version of the throughput and recovery runs also runs in CI on every push, to
+catch big slowdowns; shared runners are too noisy to catch small ones.

@@ -24,19 +24,38 @@ Conclave against [DBOS Transact](https://github.com/dbos-inc/dbos-transact-py), 
 | 5000 runs × 5 steps, 128 in flight each | **6,455** | 1,758 | 2.2s / 3.9s | 8.6s / 15.2s |
 | 2000 runs × 20 steps, 128 in flight each | **10,019** | 1,653 | 2.4s / 4.5s | 14.6s / 25.3s |
 
+With steps that wait like a model or API call (2000 runs × 5 steps, 4 workers × 128 in flight, so at most 512 steps run at once):
+
+| Each step waits | Conclave steps/s | DBOS steps/s | Most possible (512 ÷ wait) | Conclave p99 | DBOS p99 |
+|---|---:|---:|---:|---:|---:|
+| 20 ms | **4,796** | 1,139 | 25,600 | 2.5s | 10.6s |
+| 100 ms | **4,029** | 1,108 | 5,120 | 2.9s | 10.9s |
+
+At 100 ms a step, Conclave kept 79% of the possible rate busy and DBOS 22%. At 20 ms neither comes close, so both are limited by the engine there.
+
+**Recovering from a crash.** One worker holds 100 runs and is SIGKILLed at a random moment between lease renewals. A second worker is already running. The table shows how long each run waited before its next step started on the new worker:
+
+| Lease | Wait after the kill (all runs, 3 kills) | Steps that ran twice |
+|---|---:|---:|
+| 30 s (default) | 25.4s to 27.5s | 1 per run at most |
+| 10 s | 7.9s to 8.4s | 1 per run at most |
+| 3 s | 2.3s to 3.1s | 1 per run at most |
+
+All 900 runs finished. The only step that ran twice was the one in flight when the worker died, whose result was never saved; no saved step ran again. The wait is the lease minus the time since the last renewal, so a shorter lease means faster recovery at the cost of more renewal writes (one per run every lease ÷ 3). [`bench/recovery_bench.py`](bench/recovery_bench.py) has the method.
+
 What the numbers say:
 
-- Conclave finished 3.7× to 6.1× more steps per second, and the gap grows with longer workflows.
+- On no-op steps Conclave finished 3.7× to 6.1× more steps per second, and the gap grows with longer workflows. With 20 or 100 ms steps it was 3.6× to 4.2×.
 - A typical run (p50) finished in 16.5% to 27% of the time it took on DBOS.
 - Every run of both engines completed all of its workflows.
 
 What they don't say:
 
 - They are local and synthetic: Apple M4, Postgres 14 with default settings, medians of 3 runs, with up to 19% spread between runs for Conclave and 23% for DBOS.
-- Real agent steps take seconds. At that point neither engine is the bottleneck; these numbers show the ceiling, not production throughput.
+- Steps that take a second or more cap both engines at about (workers × in flight) steps per second, so the engine stops mattering. These numbers show the ceiling, not production throughput.
 - DBOS was tuned (pool of 20, 10 ms queue polling instead of its 1 s default). Temporal and Restate run as separate servers and weren't benchmarked.
 
-[`bench/README.md`](bench/README.md) has the setup, every metric's definition, the DBOS tuning and why Conclave is faster here. Every individual run is in [`bench/results.jsonl`](bench/results.jsonl), and the chart is drawn from that file by [`bench/chart.py`](bench/chart.py). To reproduce (about 20 minutes, all cores busy):
+[`bench/README.md`](bench/README.md) has the setup, every metric's definition, the DBOS tuning and why Conclave is faster here. Every individual run is in [`bench/results.jsonl`](bench/results.jsonl) and [`bench/recovery.jsonl`](bench/recovery.jsonl), and the chart is drawn from that file by [`bench/chart.py`](bench/chart.py). To reproduce (about 30 minutes, all cores busy):
 
 ```bash
 CONCLAVE_BENCH_PG=postgresql://localhost sh bench/run.sh
