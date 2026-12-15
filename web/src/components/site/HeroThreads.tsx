@@ -53,10 +53,18 @@ export function HeroThreads() {
     let crashAt = -100;
     let t = 0;
 
-    const merge = () => ({ x: w * (w < 760 ? 0.8 : 0.73), y: h * 0.36 });
+    // threads end at the live run panel's left edge when it sits beside the copy
+    const target = host.querySelector<HTMLElement>(".hrun");
+    const merge = () => {
+      if (target && w >= 1000) {
+        const r = target.getBoundingClientRect(), hr = host.getBoundingClientRect();
+        return { x: r.left - hr.left + 1, y: r.top - hr.top + r.height * 0.5, panel: true };
+      }
+      return { x: w * 0.8, y: h * 0.3, panel: false };
+    };
 
     // y of thread i at x, at time t
-    const yAt = (i: number, x: number, m: { x: number; y: number }, shake: number) => {
+    const yAt = (i: number, x: number, m: { x: number; y: number; panel: boolean }, shake: number) => {
       const s = seeds[i];
       const k = Math.min(1, Math.max(0, x / m.x));
       const pull = k * k * (3 - 2 * k); // smoothstep: 0 at the left edge, 1 at the merge
@@ -79,7 +87,7 @@ export function HeroThreads() {
 
       ctx.lineWidth = 0.7;
       ctx.strokeStyle = ink;
-      ctx.globalAlpha = 0.13;
+      ctx.globalAlpha = 0.11;
       for (let i = 0; i < THREADS; i++) {
         ctx.beginPath();
         for (let j = 0; j <= SEGMENTS; j++) {
@@ -90,7 +98,8 @@ export function HeroThreads() {
         ctx.stroke();
       }
 
-      // the log
+      // the log (only when there's no panel to flow into)
+      if (!m.panel) {
       ctx.globalAlpha = 0.85;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -106,6 +115,7 @@ export function HeroThreads() {
         ctx.lineTo(x, m.y + 6);
         ctx.stroke();
       }
+      }
 
       // in-flight work
       ctx.globalAlpha = 1;
@@ -116,9 +126,11 @@ export function HeroThreads() {
         ctx.arc(x, yAt(p.thread, x, m, shake), 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.beginPath();
-      ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
-      ctx.fill();
+      if (!m.panel) {
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     };
 
     const step = (dt: number) => {
@@ -162,7 +174,7 @@ export function HeroThreads() {
     const move = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); pointer = { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const leave = () => { pointer = { x: -1e4, y: -1e4 }; };
     const crash = (e: MouseEvent) => {
-      if ((e.target as HTMLElement).closest("a, button, code")) return;
+      if ((e.target as HTMLElement).closest("a, button, code, .hrun")) return;
       crashAt = t;
       pulses.length = 0;
     };

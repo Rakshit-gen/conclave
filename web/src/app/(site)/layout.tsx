@@ -3,7 +3,7 @@ import "./site.css";
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="site-light">
+    <div className="site-root">
       <SiteHeader />
       {children}
       <footer className="site">

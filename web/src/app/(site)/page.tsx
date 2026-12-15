@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { BenchBars } from "@/components/site/BenchBars";
 import { CopyLine } from "@/components/site/CopyLine";
-import { DurableDemo } from "@/components/site/DurableDemo";
+import { HeroRun } from "@/components/site/HeroRun";
 import { FeatureTabs } from "@/components/site/FeatureTabs";
 import { InstallTabs } from "@/components/site/InstallTabs";
 import { RunReel } from "@/components/site/RunReel";
 import { HeroThreads } from "@/components/site/HeroThreads";
 import { loadBench } from "@/lib/bench";
 
-const INSTALL = 'pip install "conclave[postgres] @ git+https://github.com/Rakshit-gen/conclave"';
+const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Rakshit-gen/conclave/main/install.sh | sh';
 
 const EXAMPLE = `@engine.workflow()
 async def launch_post(topic: str) -> dict:
@@ -34,6 +34,20 @@ const GUARANTEES: [string, string, string][] = [
   ["Run canceled", "Reaches steps, agent tasks and children", "cascade"],
 ];
 
+const FIT: [string, string][] = [
+  ["Calls that cost money or minutes.", "Model calls, tool calls and other agents. A crash or redeploy shouldn't pay for them twice."],
+  ["Flows that wait on people.", "Sign-off before sending, publishing or refunding, for minutes or for days, with an inbox to answer from."],
+  ["Teams that already run Postgres.", "No new cluster to operate, back up or page on. Runs are rows you can query."],
+  ["Agents from different teams.", "Anything that speaks A2A over REST, JSON-RPC or gRPC can be delegated to and is deduplicated on retry."],
+];
+
+const NOT_YET: [string, string][] = [
+  ["TypeScript, Go or Java workflows.", "The SDK is Python only. Other languages can start runs and answer approvals over HTTP."],
+  ["Millions of steps per second.", "Each step is one Postgres transaction, so plan on thousands per second on one primary."],
+  ["Runs with 100k+ steps.", "Replay reads a run's history from the top. Split long work into child workflows."],
+  ["SSO for the console.", "Login is by API key. There are no user accounts yet."],
+];
+
 const COMPARE: [string, string, string, string][] = [
   ["Conclave", "Postgres", "approval() + console inbox", "Python"],
   ["Temporal", "Temporal cluster + its database", "signals, updates", "Go, Java, TypeScript, Python, .NET"],
@@ -42,16 +56,6 @@ const COMPARE: [string, string, string, string][] = [
   ["LangGraph", "a checkpointer database", "interrupt()", "Python, JavaScript"],
 ];
 
-const ARCH = `services · CLI · console ──HTTP + API keys──▶ conclave server ×N (stateless)
-                                                   │
-        ┌──────────────────────── Postgres ────────┴───────────────────────┐
-        │  workflows · events · signals · waits · a2a_calls · keys         │
-        └────────┬──────────────────────┬──────────────────────┬───────────┘
-                 │ claim: SKIP LOCKED, lease, fence token        │
-             worker 1               worker 2               worker N
-                 └──────── A2A: REST · JSON-RPC · gRPC ────────┘
-                        researcher · writer · reviewer · …`;
-
 export default function Home() {
   const bench = loadBench();
   const best = Math.max(...bench.filter((r) => r.engine.startsWith("Conclave")).map((r) => r.steady));
@@ -59,7 +63,8 @@ export default function Home() {
     <main>
       <section className="hero">
         <HeroThreads />
-        <div className="wrap hero-inner">
+        <div className="wrap hero-inner hero-grid">
+          <div>
           <h1>Durable agent workflows on&nbsp;Postgres</h1>
           <p className="lede">Plain async Python. Crash it, redeploy it, or wait a week for sign-off: the run resumes at the last recorded step and no agent does the work twice.</p>
           <div className="row hero-cta">
@@ -67,14 +72,15 @@ export default function Home() {
             <Link className="btn ghost" href="/console">Open the console</Link>
             <a className="btn ghost" href="https://github.com/Rakshit-gen/conclave">GitHub</a>
           </div>
-          <CopyLine text={INSTALL} />
+          </div>
+          <HeroRun />
+          <div className="hero-install"><CopyLine text={INSTALL} /></div>
           <dl className="facts">
             <div><dt>{Math.round(best).toLocaleString("en-US")}</dt><dd>steps/s, one laptop Postgres (<Link href="/benchmarks">method</Link>)</dd></div>
             <div><dt>0</dt><dd>duplicate steps with workers SIGKILLed every 100ms</dd></div>
             <div><dt>1</dt><dd>dependency: the Postgres you already run</dd></div>
             <div><dt>3</dt><dd>A2A bindings: REST, JSON-RPC, gRPC</dd></div>
           </dl>
-          <p className="hero-hint mono">click to crash the workers. the log keeps every tick.</p>
         </div>
       </section>
 
@@ -94,9 +100,12 @@ export default function Home() {
             <h2>Write a normal async function</h2>
             <pre className="code">{EXAMPLE}</pre>
           </div>
-          <div>
-            <h2>Now crash it yourself</h2>
-            <DurableDemo />
+          <div className="calls-explained">
+            <h2>Every await is a checkpoint</h2>
+            <p><code>delegate()</code> sends an A2A message whose id is the run and the call, <code>run-42:0</code>. Resend it after a crash and the agent hands back the task it already has.</p>
+            <p><code>gather()</code> gives each branch its own call id, so branches can finish in any order and replay still lines up.</p>
+            <p><code>approval()</code> writes a wait and lets go of the worker. The run costs nothing while a person thinks about it.</p>
+            <p><code>step()</code> records what the function returned. On replay the function is not called; the recorded value comes back.</p>
           </div>
         </div>
       </section>
@@ -127,18 +136,34 @@ export default function Home() {
       </section>
 
       <section className="band">
-        <div className="wrap split">
+        <div className="wrap bench-wrap">
           <div>
             <h2>Engine overhead vs DBOS</h2>
             <p className="muted small">Same M4, same Postgres 14, no-op steps, median of 3. Every run completed all workflows.</p>
             <BenchBars rows={bench} />
             <p className="small"><Link href="/benchmarks">Full table, method and caveats →</Link></p>
           </div>
-          <div>
-            <h2>Architecture</h2>
-            <pre className="arch">{ARCH}</pre>
-            <div className="chips mono small">
-              <span>/v1 HTTP API</span><span>SSE per run</span><span>Prometheus /metrics</span><span>CLI</span><span>namespaces + roles</span><span>Docker · Render</span>
+        </div>
+      </section>
+
+      <section className="band">
+        <div className="wrap">
+          <div className="band-head">
+            <h2>Is it a fit?</h2>
+            <p className="muted">Where Conclave earns its keep today, and where it doesn&apos;t yet.</p>
+          </div>
+          <div className="fit">
+            <div>
+              <h3>Good fit</h3>
+              <ul>
+                {FIT.map(([a, b]) => <li key={a}><b>{a}</b> {b}</li>)}
+              </ul>
+            </div>
+            <div>
+              <h3>Not yet</h3>
+              <ul className="not">
+                {NOT_YET.map(([a, b]) => <li key={a}><b>{a}</b> {b}</li>)}
+              </ul>
             </div>
           </div>
         </div>
@@ -155,7 +180,7 @@ export default function Home() {
               ))}</tbody>
             </table>
           </div>
-          <p className="small muted">Conclave also ships an A2A client and server, agent registry and operator console. It&apos;s young: Python only, API-key login, one Postgres primary as the ceiling.</p>
+          <p className="small muted">Conclave also ships an A2A client and server, an agent registry and the operator console.</p>
         </div>
       </section>
 
