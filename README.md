@@ -12,21 +12,6 @@ You write a workflow as a normal async Python function. Conclave saves the resul
 
 There is no orchestration server to run. All you need is Postgres and the `conclave` package.
 
-## Contents
-
-- [Benchmarks](#benchmarks)
-- [Features](#features)
-- [Quick start](#quick-start)
-- [Example](#example)
-- [CLI](#cli)
-- [Demo: three agents, one crash](#demo-three-agents-one-crash)
-- [How it works](#how-it-works)
-- [Agents and A2A](#agents-and-a2a)
-- [Limitations](#limitations)
-- [Development](#development)
-- [Project layout](#project-layout)
-- [License](#license)
-
 ## Benchmarks
 
 Conclave against [DBOS Transact](https://github.com/dbos-inc/dbos-transact-py), the other durable-execution library that keeps everything in Postgres. Same machine, same Postgres server, same workload: a backlog of workflows made of no-op steps, drained by 4 worker processes. Because the steps do nothing, this measures engine overhead only: claiming runs, recording each step and replaying.
