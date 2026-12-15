@@ -20,7 +20,7 @@ function Runs() {
   const status = params.get("status") ?? "";
   const name = params.get("name") ?? "";
   const search = params.get("q") ?? "";
-  const [pages, setPages] = useState<number[]>([]); // `before` cursors, newest first
+  const [pages, setPages] = useState<[number, string][]>([]); // (updated_at, id) cursors, newest first
   const before = pages.at(-1);
   const [q, setQ] = useState(search);
   const [showStart, setShowStart] = useState(false);
@@ -29,8 +29,8 @@ function Runs() {
   if (status) qs.set("status", status);
   if (name) qs.set("name", name);
   if (search) qs.set("search", search);
-  if (before) qs.set("before", String(before));
-  const { data, error, reload } = usePoll<{ items: Workflow[]; next: number | null }>(`/v1/workflows?${qs}`, before ? 0 : 4000);
+  if (before) { qs.set("before", String(before[0])); qs.set("before_id", before[1]); }
+  const { data, error, reload } = usePoll<{ items: Workflow[]; next: number | null; next_id: string | null }>(`/v1/workflows?${qs}`, before ? 0 : 4000);
 
   function setParam(k: string, v: string) {
     const p = new URLSearchParams(params);
@@ -83,7 +83,7 @@ function Runs() {
       </div>
       <div className="row" style={{ marginTop: 10 }}>
         <button disabled={!pages.length} onClick={() => setPages(pages.slice(0, -1))}>Newer</button>
-        <button disabled={!data?.next} onClick={() => data?.next && setPages([...pages, data.next])}>Older</button>
+        <button disabled={!data?.next} onClick={() => data?.next && data.next_id && setPages([...pages, [data.next, data.next_id]])}>Older</button>
         <button onClick={reload}>Refresh</button>
       </div>
     </>

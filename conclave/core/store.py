@@ -366,10 +366,13 @@ class Store:
         search: str | None = None,
         parent_id: str | None = None,
         before: float | None = None,
+        before_id: str | None = None,
         limit: int = 50,
     ) -> list[WorkflowRow]:
-        """Newest first. `before` is the `updated_at` of the last row of the
-        previous page (keyset pagination, so deep pages stay cheap)."""
+        """Newest first. `before` and `before_id` are the `updated_at` and id of
+        the last row of the previous page (keyset pagination, so deep pages
+        stay cheap). Runs often share an `updated_at`, so without the id a page
+        boundary inside a tie would skip the rest of the tie."""
         sql = f"SELECT {_WF_COLS} FROM workflows WHERE namespace = ?"
         args: list[Any] = [namespace]
         if status:
@@ -384,10 +387,13 @@ class Store:
         if parent_id:
             sql += " AND parent_id = ?"
             args.append(parent_id)
-        if before is not None:
+        if before is not None and before_id is not None:
+            sql += " AND (updated_at < ? OR (updated_at = ? AND id < ?))"
+            args += [before, before, before_id]
+        elif before is not None:
             sql += " AND updated_at < ?"
             args.append(before)
-        sql += " ORDER BY updated_at DESC LIMIT ?"
+        sql += " ORDER BY updated_at DESC, id DESC LIMIT ?"
         args.append(limit)
         with self._tx() as cur:
             cur.execute(sql, args)

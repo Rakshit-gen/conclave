@@ -451,3 +451,19 @@ async def test_early_signal_for_a_later_wait_does_not_spin(engine, worker):
     await engine.signal(wid, "first", 1)
     await worker.drain()
     assert await engine.result(wid) == [1, 2]
+
+
+def test_list_pages_through_runs_that_share_updated_at(store):
+    for i in range(7):
+        assert store.create("default", f"run-{i}", "wf", None)
+    with store._tx() as cur:
+        cur.execute("UPDATE workflows SET updated_at = 1000.0")
+    seen, before, before_id = [], None, None
+    while True:
+        page = store.list("default", before=before, before_id=before_id, limit=3)
+        seen += [r.id for r in page]
+        if len(page) < 3:
+            break
+        before, before_id = page[-1].updated_at, page[-1].id
+    assert sorted(seen) == [f"run-{i}" for i in range(7)]
+    assert len(seen) == len(set(seen))

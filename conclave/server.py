@@ -176,12 +176,16 @@ def build_app(
         name: str | None = None,
         search: str | None = Query(default=None, max_length=200),
         before: float | None = None,
+        before_id: str | None = Query(default=None, max_length=200),
         limit: int = Query(default=50, ge=1, le=500),
     ) -> dict:
         rows = await run(store.list, p.namespace, status=status, name=name, search=search,
-                         before=before, limit=limit)
+                         before=before, before_id=before_id, limit=limit)
         items = [r.as_dict() for r in rows]
-        return {"items": items, "next": items[-1]["updated_at"] if len(items) == limit else None}
+        full = len(items) == limit
+        return {"items": items,
+                "next": items[-1]["updated_at"] if full else None,
+                "next_id": items[-1]["id"] if full else None}
 
     @app.post("/v1/workflows", status_code=201)
     async def start_workflow(body: StartRequest, p: Principal = operator) -> dict:
