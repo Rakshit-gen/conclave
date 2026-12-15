@@ -31,3 +31,34 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: pytest -q
+
+  # Catches big slowdowns and recovery bugs, not small ones: shared runners
+  # are too noisy for tight thresholds. Real numbers come from bench/run.sh.
+  bench:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: bench
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      DB: postgresql://postgres:postgres@localhost:5432/bench
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - name: Throughput
+        run: |
+          python bench/conclave_bench.py --db $DB --workflows 1000 --steps 5 --workers 2 --concurrency 64 | tee out.json
+          python -c "import json; r = json.load(open('out.json')); print(r['steady_steps_per_s'], 'steps/s'); assert r['completed'] == r['workflows']; assert r['steady_steps_per_s'] > 500, 'throughput collapsed'"
+      - name: Recovery after SIGKILL
+        run: |
+          python bench/recovery_bench.py --db $DB --lease 3 --runs 50 | tee out.json
+          python -c "import json; r = json.load(open('out.json')); assert r['completed'] == r['runs']; assert r['max_redone_per_run'] <= 1; assert r['gap_max_s'] < 5, 'recovery slower than lease + 2s'"
