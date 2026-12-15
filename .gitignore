@@ -14,3 +14,4 @@ examples/pipeline/.run/
 .env
 .DS_Store
 bench/.venv-*
+.vercel
