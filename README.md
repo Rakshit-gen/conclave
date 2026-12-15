@@ -6,12 +6,15 @@
 
 Durable workflows for AI agents, on Postgres.
 
+**[Website](https://conclave-bice-tau.vercel.app)** · [Docs](https://conclave-bice-tau.vercel.app/docs) · [How it works](https://conclave-bice-tau.vercel.app/docs/how-it-works) · [Benchmarks](#benchmarks)
+
 You write a workflow as a normal async Python function. Conclave saves the result of every step. If a worker crashes, is redeployed or gets killed, another worker continues the run from the last saved step. Nothing starts over, and no agent gets called twice.
 
 There is no orchestration server to run. All you need is Postgres and the `conclave` package.
 
 ## Contents
 
+- [Benchmarks](#benchmarks)
 - [Features](#features)
 - [Quick start](#quick-start)
 - [Example](#example)
@@ -19,11 +22,40 @@ There is no orchestration server to run. All you need is Postgres and the `concl
 - [Demo: three agents, one crash](#demo-three-agents-one-crash)
 - [How it works](#how-it-works)
 - [Agents and A2A](#agents-and-a2a)
-- [Benchmarks](#benchmarks)
 - [Limitations](#limitations)
 - [Development](#development)
 - [Project layout](#project-layout)
 - [License](#license)
+
+## Benchmarks
+
+Conclave against [DBOS Transact](https://github.com/dbos-inc/dbos-transact-py), the other durable-execution library that keeps everything in Postgres. Same machine, same Postgres server, same workload: a backlog of workflows made of no-op steps, drained by 4 worker processes. Because the steps do nothing, this measures engine overhead only: claiming runs, recording each step and replaying.
+
+<p align="center"><img src="bench/chart.svg" alt="Steady steps per second. 5,000 runs of 5 steps at 64 in flight: Conclave 6,515, DBOS 1,685. At 128 in flight: Conclave 6,455, DBOS 1,758. 2,000 runs of 20 steps: Conclave 10,019, DBOS 1,653." width="860"></p>
+
+| Workload (4 workers) | Conclave steps/s | DBOS steps/s | Conclave p50 / p99 run time | DBOS p50 / p99 run time |
+|---|---:|---:|---:|---:|
+| 5000 runs × 5 steps, 64 in flight each | **6,515** | 1,685 | 2.2s / 4.0s | 8.1s / 15.5s |
+| 5000 runs × 5 steps, 128 in flight each | **6,455** | 1,758 | 2.2s / 3.9s | 8.6s / 15.2s |
+| 2000 runs × 20 steps, 128 in flight each | **10,019** | 1,653 | 2.4s / 4.5s | 14.6s / 25.3s |
+
+What the numbers say:
+
+- Conclave finished 3.7× to 6.1× more steps per second, and the gap grows with longer workflows.
+- A typical run (p50) finished in 16.5% to 27% of the time it took on DBOS.
+- Every run of both engines completed all of its workflows.
+
+What they don't say:
+
+- They are local and synthetic: Apple M4, Postgres 14 with default settings, medians of 3 runs, with up to 19% spread between runs for Conclave and 23% for DBOS.
+- Real agent steps take seconds. At that point neither engine is the bottleneck; these numbers show the ceiling, not production throughput.
+- DBOS was tuned (pool of 20, 10 ms queue polling instead of its 1 s default). Temporal and Restate run as separate servers and weren't benchmarked.
+
+[`bench/README.md`](bench/README.md) has the setup, every metric's definition, the DBOS tuning and why Conclave is faster here. Every individual run is in [`bench/results.jsonl`](bench/results.jsonl), and the chart is drawn from that file by [`bench/chart.py`](bench/chart.py). To reproduce (about 20 minutes, all cores busy):
+
+```bash
+CONCLAVE_BENCH_PG=postgresql://localhost sh bench/run.sh
+```
 
 ## Features
 
@@ -36,18 +68,20 @@ There is no orchestration server to run. All you need is Postgres and the `concl
 - **One dependency.** Postgres in production, SQLite for local development, same code paths.
 - **HTTP API, CLI and dashboard** for starting runs, inspecting timelines and answering approvals.
 
+![A suspended run in the console, waiting on an approval, with its step timeline](docs/console.png)
+
 ## Quick start
 
 Install the `conclave` command (server, worker and CLI) with one line:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Rakshit-gen/conclave/main/install.sh | sh
+curl -fsSL https://conclave-bice-tau.vercel.app/install | sh
 ```
 
 It uses uv, pipx or a Python 3.11+ virtualenv, whichever you have, and puts `conclave` in `~/.local/bin`. The site and operator console install the same way, as `conclave-web` (needs Node 20.9+):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Rakshit-gen/conclave/main/install.sh | sh -s web
+curl -fsSL https://conclave-bice-tau.vercel.app/install | sh -s web
 ```
 
 Set `CONCLAVE_REF` to pin a branch, tag or commit. To use pip directly instead (the `conclave` name on PyPI belongs to an unrelated project, so it comes from GitHub):
@@ -230,24 +264,6 @@ server = AgentServer(card, handler)   # handler: Message -> list[Part]
 Call any A2A agent from a workflow with `delegate()`, by URL or by skill from the registry (`conclave agents add <url>`).
 
 Push-notification webhooks are delivered off the task's critical path, retried, and refused if they resolve to private or link-local addresses. [`docs/a2a-spec-notes.md`](docs/a2a-spec-notes.md) maps the spec to the code field by field.
-
-## Benchmarks
-
-Conclave and DBOS Transact on the same local Postgres 14 (Apple M4, default Postgres settings), with no-op steps so the numbers measure engine overhead only. Each figure is the median of 3 runs, and every run completed all of its workflows. Measured 2026-12-11.
-
-| Workload (4 worker processes) | Conclave steady steps/s | DBOS steady steps/s | Conclave p99 run latency | DBOS p99 run latency |
-|---|---:|---:|---:|---:|
-| 5000 runs × 5 steps, 64 in flight each | 6,515 | 1,685 | 4.0s | 15.5s |
-| 5000 runs × 5 steps, 128 in flight each | 6,455 | 1,758 | 3.9s | 15.2s |
-| 2000 runs × 20 steps, 128 in flight each | 10,019 | 1,653 | 4.5s | 25.3s |
-
-Reproduce with:
-
-```bash
-CONCLAVE_BENCH_PG=postgresql://localhost sh bench/run.sh
-```
-
-These are local, synthetic numbers, not production figures. [`bench/README.md`](bench/README.md) covers the setup, the DBOS tuning I tried, the run-to-run spread, and what isn't covered (Temporal and Restate weren't benchmarked).
 
 ## Limitations
 
