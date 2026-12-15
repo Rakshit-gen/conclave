@@ -56,27 +56,31 @@ Set `CONCLAVE_REF` to pin a branch, tag or commit. To use pip directly instead (
 pip install "conclave[postgres] @ git+https://github.com/Rakshit-gen/conclave"
 ```
 
-Create a database, an API key, and start the server and a worker:
+Then run it:
+
+```bash
+conclave dev
+```
+
+That starts the API and a worker in one process on a local SQLite file, with a demo workflow, and saves an owner key where the other commands find it. In another terminal:
+
+```bash
+conclave start greet --input '"Ada"'
+conclave approvals
+conclave approve <id> send
+```
+
+For Postgres and your own workflows, run the server and workers separately:
 
 ```bash
 createdb conclave
 export CONCLAVE_DATABASE_URL=postgresql://localhost/conclave
-
 conclave keys create --name me --role owner   # prints ck_..., shown once
-conclave server                                # API on :8233, docs at /docs
-conclave worker examples.quickstart:engine     # in another terminal
+conclave server                               # API on :8233, docs at /docs
+conclave worker app.flows:engine              # in another terminal: your Engine
 ```
 
-Then start a run and look at it:
-
-```bash
-export CONCLAVE_API_KEY=ck_...
-conclave start greet --input '"Ada"'
-conclave ls
-conclave show <id>
-```
-
-For local development, SQLite works too: set `CONCLAVE_DATABASE_URL=conclave.db`. It uses the same schema and code paths, with one writer at a time.
+SQLite uses the same schema and code paths as Postgres, with one writer at a time.
 
 ## Example
 

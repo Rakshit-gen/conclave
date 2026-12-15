@@ -22,6 +22,18 @@ pip install "conclave[postgres] @ git+https://github.com/Rakshit-gen/conclave"
 
 Conclave isn't on PyPI. The `conclave` package there is an unrelated project.
 
+## Try it in one command
+
+```bash
+conclave dev
+```
+
+This runs the API and a worker in one process on a local SQLite file, with a
+demo workflow called `greet`, and saves an owner key where the other
+commands find it. Try `conclave start greet --input '"Ada"'` and
+`conclave approvals` in another terminal. Pass your own engine as
+`conclave dev flows:engine`.
+
 ## Run the server and a worker
 
 ```bash

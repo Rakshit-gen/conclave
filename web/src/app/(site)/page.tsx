@@ -7,8 +7,8 @@ import { InstallTabs } from "@/components/site/InstallTabs";
 import { RunReel } from "@/components/site/RunReel";
 import { HeroThreads } from "@/components/site/HeroThreads";
 import { loadBench } from "@/lib/bench";
+import { INSTALL } from "@/lib/site";
 
-const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Rakshit-gen/conclave/main/install.sh | sh';
 
 const EXAMPLE = `@engine.workflow()
 async def launch_post(topic: str) -> dict:

@@ -1,18 +1,17 @@
 "use client";
 import { useState } from "react";
+import { INSTALL } from "@/lib/site";
 
 const SETUPS: [string, string][] = [
-  ["Server and CLI", `curl -fsSL https://raw.githubusercontent.com/Rakshit-gen/conclave/main/install.sh | sh
-conclave keys create --name me --role owner   # prints ck_..., shown once
-conclave server & conclave worker examples.quickstart:engine &`],
-  ["Console", `curl -fsSL https://raw.githubusercontent.com/Rakshit-gen/conclave/main/install.sh | sh -s web
-CONCLAVE_API_URL=http://localhost:8233 conclave-web   # open localhost:3000/console`],
+  ["Try it", `${INSTALL}
+conclave dev    # API, a worker and a demo workflow; then: conclave start greet`],
+  ["Console", `${INSTALL} -s web
+conclave-web    # localhost:3000/console, log in with the key conclave dev printed`],
   ["Postgres", `createdb conclave
 export CONCLAVE_DATABASE_URL=postgresql://localhost/conclave
-conclave server   # tables are created on first start`],
+conclave server & conclave worker app.flows:engine &`],
   ["From source", `git clone https://github.com/Rakshit-gen/conclave && cd conclave
-pip install -e ".[postgres,dev]"
-pytest -q   # SQLite by default; CONCLAVE_TEST_POSTGRES=... runs the Postgres half`],
+pip install -e ".[postgres,dev]" && pytest -q`],
 ];
 
 export function InstallTabs() {

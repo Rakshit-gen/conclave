@@ -61,7 +61,7 @@ install_cli() {
   fi
   echo
   echo "installed: $BIN_DIR/conclave"
-  echo "next: conclave keys create --name me --role owner && conclave server"
+  echo "next: conclave dev"
   on_path_note
 }
 
@@ -104,7 +104,7 @@ EOF
   chmod +x "$BIN_DIR/conclave-web"
   echo
   echo "installed: $BIN_DIR/conclave-web"
-  echo "next: conclave-web, then open http://localhost:3000/console"
+  echo "next: conclave-web, then open http://localhost:3000/console and log in with the key conclave dev printed"
   on_path_note
 }
 
