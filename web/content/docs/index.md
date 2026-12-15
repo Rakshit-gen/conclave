@@ -11,6 +11,12 @@ need Postgres; SQLite works for local development.
 ## Install
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/Rakshit-gen/conclave/main/install.sh | sh
+```
+
+That installs `conclave` into `~/.local/bin` using uv, pipx or a Python 3.11+ virtualenv. The console installs the same way as `conclave-web`, by adding `-s web` after `sh`. With pip instead:
+
+```bash
 pip install "conclave[postgres] @ git+https://github.com/Rakshit-gen/conclave"
 ```
 

@@ -38,7 +38,19 @@ There is no orchestration server to run. All you need is Postgres and the `concl
 
 ## Quick start
 
-Conclave isn't on PyPI (the `conclave` name there belongs to an unrelated project), so install it from GitHub:
+Install the `conclave` command (server, worker and CLI) with one line:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Rakshit-gen/conclave/main/install.sh | sh
+```
+
+It uses uv, pipx or a Python 3.11+ virtualenv, whichever you have, and puts `conclave` in `~/.local/bin`. The site and operator console install the same way, as `conclave-web` (needs Node 20.9+):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Rakshit-gen/conclave/main/install.sh | sh -s web
+```
+
+Set `CONCLAVE_REF` to pin a branch, tag or commit. To use pip directly instead (the `conclave` name on PyPI belongs to an unrelated project, so it comes from GitHub):
 
 ```bash
 pip install "conclave[postgres] @ git+https://github.com/Rakshit-gen/conclave"
