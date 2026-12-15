@@ -53,14 +53,18 @@ export function HeroThreads() {
     let crashAt = -100;
     let t = 0;
 
-    // threads end at the live run panel's left edge when it sits beside the copy
-    const target = host.querySelector<HTMLElement>(".hrun");
+    // threads end at the crash diagram's left edge. The diagram re-mounts its
+    // svg on every replay, so look it up each frame, and keep the last good
+    // point if it is briefly missing or has no size, so the threads never vanish.
+    let lastMerge: { x: number; y: number; panel: boolean } | null = null;
     const merge = () => {
-      if (target && w >= 1000) {
-        const r = target.getBoundingClientRect(), hr = host.getBoundingClientRect();
-        return { x: r.left - hr.left + 1, y: r.top - hr.top + r.height * 0.5, panel: true };
+      const target = host.querySelector<HTMLElement>(".hthread svg");
+      const r = target?.getBoundingClientRect();
+      if (r && r.width > 0 && r.height > 0) {
+        const hr = host.getBoundingClientRect();
+        lastMerge = { x: r.left - hr.left + 1, y: r.top - hr.top + r.height * 0.5, panel: true };
       }
-      return { x: w * 0.8, y: h * 0.3, panel: false };
+      return lastMerge ?? { x: w * 0.8, y: h * 0.3, panel: false };
     };
 
     // y of thread i at x, at time t
@@ -174,7 +178,7 @@ export function HeroThreads() {
     const move = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); pointer = { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const leave = () => { pointer = { x: -1e4, y: -1e4 }; };
     const crash = (e: MouseEvent) => {
-      if ((e.target as HTMLElement).closest("a, button, code, .hrun")) return;
+      if ((e.target as HTMLElement).closest("a, button, code, .hthread")) return;
       crashAt = t;
       pulses.length = 0;
     };

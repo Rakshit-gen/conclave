@@ -118,7 +118,8 @@ label { font-size: .85rem; color: var(--ink-2); }
 .logo { font-weight: 700; color: var(--ink); text-decoration: none; letter-spacing: -0.01em; display: flex; gap: 8px; align-items: center; }
 .logo svg { display: block; }
 .top .end { margin-left: auto; }
-@media (max-width: 640px) { .top nav .opt { display: none; } }
+@media (max-width: 640px) { .top nav .opt { display: none; } .top .wrap { gap: 14px; } .top nav { gap: 12px; } }
+@media (max-width: 420px) { .top nav a[href^="https"] { display: none; } .top .wrap { gap: 10px; } .top nav { gap: 10px; } }
 
 footer.site { border-top: 1px solid var(--rule); margin-top: 4rem; padding: 22px 0 40px; font-size: .85rem; color: var(--ink-3); }
 
