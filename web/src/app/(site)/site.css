@@ -97,12 +97,11 @@ pre.code { background: var(--sheet); border-color: var(--rule); font-size: .78re
 .itabs-copy { font-size: .75rem; margin-bottom: 6px; }
 .itabs pre { border-top-left-radius: 0; border-top-right-radius: 0; border-top: 0; }
 
-/* bars fill to their value as they scroll in, where the browser supports it */
-@supports (animation-timeline: view()) {
-  .bar-fill { transform-origin: left; animation: barfill linear both; animation-timeline: view(); animation-range: entry 10% cover 35%; }
-  @keyframes barfill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-}
-@media (prefers-reduced-motion: reduce) { .bar-fill { animation: none !important; } }
+/* bars grow from zero when they come into view */
+.bar-fill { transform-origin: left; transform: scaleX(0); transition: transform 1.3s cubic-bezier(.2,.7,.2,1); }
+.bars.in .bar-fill { transform: scaleX(1); }
+.bars.in .bar:nth-child(3) .bar-fill { transition-delay: .15s; }
+@media (prefers-reduced-motion: reduce) { .bar-fill { transform: none; transition: none; } }
 
 /* small hover touches */
 a[href].arrow, p.small a { text-decoration: none; background: linear-gradient(var(--accent), var(--accent)) 0 100% / 0 1px no-repeat; transition: background-size .25s; }
@@ -227,9 +226,15 @@ a[href].arrow:hover, p.small a:hover { background-size: 100% 1px; }
 
 /* code walk: the running await is highlighted, finished ones keep a saved mark */
 pre.code.walk .wl { display: block; margin: 0 -16px; padding: 0 16px; border-left: 2px solid transparent; transition: background .3s, border-color .3s; }
-pre.code.walk .wl.on { background: rgba(196,167,125,.1); border-left-color: var(--accent); }
+pre.code.walk .wl { position: relative; }
+pre.code.walk .wl.on { background: rgba(196,167,125,.16); border-left-color: var(--accent); color: var(--ink); }
+pre.code.walk .wl.on::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); animation: wlsave 1.4s linear forwards; }
+@keyframes wlsave { from { width: 0; } to { width: 100%; } }
+.wl-mark:not(:empty) { animation: wlpop .35s cubic-bezier(.3,1.6,.5,1); }
+@keyframes wlpop { from { transform: scale(0); } to { transform: scale(1); } }
 .wl-mark { display: inline-block; width: 1.6em; margin-left: -.4em; color: var(--ok); font-size: .72rem; }
-.calls-explained p { transition: color .3s, opacity .3s; }
+.calls-explained p { transition: color .3s, opacity .3s, box-shadow .3s, padding .3s; padding-left: 0; }
+.calls-explained p.on { color: var(--ink); box-shadow: inset 2px 0 0 var(--accent); padding-left: 14px; }
 .calls-explained:has(p.on) p:not(.on) { opacity: .45; }
 
 /* two columns: words on the left, the thing on the right */
@@ -239,3 +244,12 @@ pre.code.walk .wl.on { background: rgba(196,167,125,.1); border-left-color: var(
 .big-stat { font-family: var(--serif); font-size: clamp(2.4rem, 4.4vw, 3.6rem); line-height: 1; color: var(--accent); margin: 8px 0 10px; }
 @media (max-width: 900px) { .side { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
 .hero-center .facts dd { color: var(--ink-2); }
+
+/* when something breaks: the active row lights up */
+.gtable .grow { transition: background .4s, box-shadow .4s; }
+.gtable .grow .g-then { transition: color .4s; }
+.gtable .grow.on { background: linear-gradient(90deg, rgba(196,167,125,.14), transparent 80%); box-shadow: inset 3px 0 0 var(--accent); }
+.gtable .grow.on .g-when { color: var(--accent); }
+.gtable .grow.on .g-then { color: var(--ink); }
+.gtable .grow-2 { padding-left: 14px; }
+@media (prefers-reduced-motion: reduce) { pre.code.walk .wl.on::after, .wl-mark:not(:empty) { animation: none; } }

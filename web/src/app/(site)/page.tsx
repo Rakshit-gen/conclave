@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BenchBars } from "@/components/site/BenchBars";
 import { CopyLine } from "@/components/site/CopyLine";
+import { BreakRows } from "@/components/site/BreakRows";
 import { CodeWalk } from "@/components/site/CodeWalk";
 import { CountUp } from "@/components/site/CountUp";
 import { HeroThread } from "@/components/site/HeroThread";
@@ -60,14 +61,7 @@ export default function Home() {
           <div className="wrap"><HeroThread /></div>
         </div>
         <div className="wrap">
-          <div className="gtable">
-            {BREAKS.map(([when, then]) => (
-              <div key={when} className="grow grow-2">
-                <span className="g-when">{when}</span>
-                <span className="g-then">{then}</span>
-              </div>
-            ))}
-          </div>
+          <BreakRows rows={BREAKS} />
         </div>
       </section>
 
@@ -75,7 +69,7 @@ export default function Home() {
         <div className="wrap side">
           <div>
             <h2>Fast enough</h2>
-            <p className="big-stat">{lo.toFixed(1)}× to {hi.toFixed(1)}×</p>
+            <p className="big-stat"><CountUp to={lo} decimals={1} />× to <CountUp to={hi} decimals={1} />×</p>
             <p className="muted">the throughput of DBOS on the same laptop and Postgres, with every run completed.</p>
             <p className="small"><Link href="/benchmarks">Full numbers and method →</Link></p>
           </div>
