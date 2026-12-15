@@ -12,6 +12,8 @@ ceiling is, not as a production throughput figure.
 
 ## Results (2026-12-11)
 
+![Conclave versus DBOS steady steps per second on three workloads](chart.svg)
+
 Medians of 3 runs per row. Every run of both engines completed all of its
 workflows (the `completed` column in `results.jsonl` equals the workflow
 count in all 18 runs).
@@ -38,7 +40,8 @@ count in all 18 runs).
 Spread between runs, as (max − min) / median of the steady rate: up to 19%
 for Conclave (8,768 to 10,682 in the last row) and up to 23% for DBOS (1,508
 to 1,894 in the same row).
-`results.jsonl` has every run.
+`results.jsonl` has every run, and `python bench/chart.py` redraws
+`chart.svg` from it (`run.sh` does this at the end).
 
 ## Setup
 

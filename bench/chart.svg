@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 402" width="860" height="402" role="img" aria-label="Conclave versus DBOS steady steps per second on three workloads">
+  <style>
+    text { font: 13px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .title { font-weight: 600; font-size: 15px; }
+    .lbl { font-weight: 600; }
+    .dim { fill: #59636e; font-weight: 400; }
+    .eng { fill: #59636e; }
+    .num { font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #1f2328; }
+    .end { text-anchor: end; }
+    .bg { fill: #ffffff; }
+    .track { fill: #f0f1f3; }
+    .conclave { fill: #a6864f; }
+    .dbos { fill: #9aa3ad; }
+    .run { fill: #1f2328; opacity: .55; }
+    @media (prefers-color-scheme: dark) {
+      text, .num { fill: #e6edf3; }
+      .dim, .eng { fill: #9198a1; }
+      .bg { fill: #0d1117; }
+      .track { fill: #161b22; }
+      .conclave { fill: #c4a77d; }
+      .dbos { fill: #656d76; }
+      .run { fill: #e6edf3; }
+    }
+  </style>
+<rect width="860" height="402" rx="8" class="bg"/>
+<text x="24" y="34" class="title">Steady steps per second</text><text x="24" y="54" class="dim">higher is better</text><text x="836" y="34" class="title end">p99 run time</text><text x="836" y="54" class="dim end">lower is better</text>
+<text x="24" y="96" class="lbl">5,000 runs × 5 steps<tspan class="dim">  ·  4 workers × 64 in flight</tspan></text>
+<text x="24" y="124" class="eng">Conclave</text>
+<rect x="108" y="108" width="560" height="22" class="track"/>
+<rect x="108" y="108" width="304.0" height="22" class="conclave"/>
+<rect x="400.1" y="105" width="2" height="28" class="run"/>
+<rect x="420.2" y="105" width="2" height="28" class="run"/>
+<rect x="411.0" y="105" width="2" height="28" class="run"/>
+<text x="431.2" y="124" class="num">6,515<tspan class="dim">  3.9×</tspan></text>
+<text x="836" y="124" class="num end">4.0s</text>
+<text x="24" y="154" class="eng">DBOS</text>
+<rect x="108" y="138" width="560" height="22" class="track"/>
+<rect x="108" y="138" width="78.6" height="22" class="dbos"/>
+<rect x="194.9" y="135" width="2" height="28" class="run"/>
+<rect x="185.4" y="135" width="2" height="28" class="run"/>
+<rect x="185.6" y="135" width="2" height="28" class="run"/>
+<text x="205.9" y="154" class="num">1,685</text>
+<text x="836" y="154" class="num end">15.5s</text>
+<text x="24" y="194" class="lbl">5,000 runs × 5 steps<tspan class="dim">  ·  4 workers × 128 in flight</tspan></text>
+<text x="24" y="222" class="eng">Conclave</text>
+<rect x="108" y="206" width="560" height="22" class="track"/>
+<rect x="108" y="206" width="301.2" height="22" class="conclave"/>
+<rect x="422.7" y="203" width="2" height="28" class="run"/>
+<rect x="408.2" y="203" width="2" height="28" class="run"/>
+<rect x="365.7" y="203" width="2" height="28" class="run"/>
+<text x="433.7" y="222" class="num">6,455<tspan class="dim">  3.7×</tspan></text>
+<text x="836" y="222" class="num end">3.9s</text>
+<text x="24" y="252" class="eng">DBOS</text>
+<rect x="108" y="236" width="560" height="22" class="track"/>
+<rect x="108" y="236" width="82.0" height="22" class="dbos"/>
+<rect x="184.6" y="233" width="2" height="28" class="run"/>
+<rect x="189.1" y="233" width="2" height="28" class="run"/>
+<rect x="189.0" y="233" width="2" height="28" class="run"/>
+<text x="200.1" y="252" class="num">1,758</text>
+<text x="836" y="252" class="num end">15.2s</text>
+<text x="24" y="292" class="lbl">2,000 runs × 20 steps<tspan class="dim">  ·  4 workers × 128 in flight</tspan></text>
+<text x="24" y="320" class="eng">Conclave</text>
+<rect x="108" y="304" width="560" height="22" class="track"/>
+<rect x="108" y="304" width="467.6" height="22" class="conclave"/>
+<rect x="605.5" y="301" width="2" height="28" class="run"/>
+<rect x="574.6" y="301" width="2" height="28" class="run"/>
+<rect x="516.2" y="301" width="2" height="28" class="run"/>
+<text x="616.5" y="320" class="num">10,019<tspan class="dim">  6.1×</tspan></text>
+<text x="836" y="320" class="num end">4.5s</text>
+<text x="24" y="350" class="eng">DBOS</text>
+<rect x="108" y="334" width="560" height="22" class="track"/>
+<rect x="108" y="334" width="77.1" height="22" class="dbos"/>
+<rect x="195.4" y="331" width="2" height="28" class="run"/>
+<rect x="184.1" y="331" width="2" height="28" class="run"/>
+<rect x="177.4" y="331" width="2" height="28" class="run"/>
+<text x="206.4" y="350" class="num">1,653</text>
+<text x="836" y="350" class="num end">25.3s</text>
+<text x="24" y="386" class="dim">Bar: median of 3 runs. Tick: one run. Same Postgres 14 on an Apple M4, no-op steps. Data: bench/results.jsonl</text>
+</svg>

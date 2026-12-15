@@ -16,3 +16,4 @@ run() {
 run 5000 5 4 64
 run 5000 5 4 128
 run 2000 20 4 128
+python3 "$(dirname "$0")/chart.py"
