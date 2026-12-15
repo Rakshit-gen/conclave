@@ -83,3 +83,20 @@ def test_keys_create_writes_to_the_database(env):
                               "--db", str(env["db"])])
     assert out.exit_code == 0 and out.output.startswith("ck_")
     assert "ci" in cli(env, "keys", "ls").output
+
+
+def test_local_commands_fall_back_to_the_key_conclave_dev_saved(env, tmp_path, monkeypatch):
+    import conclave.cli as cli
+
+    saved = tmp_path / "dev-key"
+    saved.write_text(env["CONCLAVE_API_KEY"])
+    monkeypatch.setattr(cli, "KEY_FILE", str(saved))
+    result = runner.invoke(app, ["ls"], env={"CONCLAVE_URL": env["CONCLAVE_URL"],
+                                             "CONCLAVE_API_KEY": ""})
+    assert result.exit_code == 0, result.output
+
+    # never sent to a remote server
+    result = runner.invoke(app, ["ls"], env={"CONCLAVE_URL": "https://example.invalid",
+                                             "CONCLAVE_API_KEY": ""})
+    assert result.exit_code == 2
+    assert "CONCLAVE_API_KEY" in result.output

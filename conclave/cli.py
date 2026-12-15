@@ -35,9 +35,23 @@ def _db(db: str | None) -> str:
     return db or os.environ.get("CONCLAVE_DATABASE_URL") or "conclave.db"
 
 
+KEY_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                        "conclave", "dev-key")
+
+
+def _saved_key() -> str | None:
+    try:
+        with open(KEY_FILE) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
 def _api() -> httpx.Client:
     url = os.environ.get("CONCLAVE_URL", "http://127.0.0.1:8233")
     key = os.environ.get("CONCLAVE_API_KEY")
+    if not key and url.startswith(("http://127.0.0.1", "http://localhost")):
+        key = _saved_key()  # written by `conclave dev`
     if not key:
         typer.echo("set CONCLAVE_API_KEY (create one with `conclave keys create`)", err=True)
         raise typer.Exit(2)
@@ -127,14 +141,9 @@ def worker(
     lease: float = typer.Option(30.0, help="Seconds a run stays owned without a heartbeat."),
 ) -> None:
     """Run a worker for the workflows registered on an Engine."""
-    from .core.engine import Engine, Worker
+    from .core.engine import Worker
 
-    sys.path.insert(0, os.getcwd())
-    module_name, _, attr = target.partition(":")
-    engine = getattr(importlib.import_module(module_name), attr or "engine")
-    if not isinstance(engine, Engine):
-        typer.echo(f"{target} is a {type(engine).__name__}, not an Engine", err=True)
-        raise typer.Exit(2)
+    engine = _load_engine(target)
     if db:
         from .core.store import Store
 
@@ -147,6 +156,74 @@ def worker(
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, w.stop)
         await w.run()
+
+    asyncio.run(main())
+
+
+def _load_engine(target: str):
+    from .core.engine import Engine
+
+    sys.path.insert(0, os.getcwd())
+    module_name, _, attr = target.partition(":")
+    engine = getattr(importlib.import_module(module_name), attr or "engine")
+    if not isinstance(engine, Engine):
+        typer.echo(f"{target} is a {type(engine).__name__}, not an Engine", err=True)
+        raise typer.Exit(2)
+    return engine
+
+
+@app.command()
+def dev(
+    target: str = typer.Argument("conclave.demo:engine",
+                                 help="module:attribute of your Engine. Default: a demo workflow."),
+    db: str = typer.Option(None, help=DB_HELP),
+    port: int = typer.Option(8233, envvar="PORT"),
+) -> None:
+    """Run the API and a worker in one process, on SQLite unless you say otherwise.
+
+    Creates an owner key the first time and saves it where the other
+    commands find it, so `conclave start` and `conclave approvals` work
+    straight away in another terminal."""
+    import uvicorn
+
+    from .core.engine import Worker
+    from .core.store import Store
+    from .server import build_app, create_key, hash_secret
+
+    url = _db(db)
+    os.environ.setdefault("CONCLAVE_DATABASE_URL", url)
+    store = Store.open(url)
+
+    key = _saved_key()
+    parts = key.split("_", 2) if key else []
+    row = store.key(parts[1]) if len(parts) == 3 else None
+    if row is None or row["secret_hash"] != hash_secret(parts[2]):
+        key = create_key(store, "default", "dev", "owner")
+        os.makedirs(os.path.dirname(KEY_FILE), exist_ok=True)
+        fd = os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(key)
+
+    engine = _load_engine(target)
+    engine.store = Store.open(url)  # its own connection, as a separate worker would have
+    w = Worker(engine, concurrency=16, lease=10)
+    server = uvicorn.Server(uvicorn.Config(build_app(store), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    typer.echo(f"""conclave dev: API on http://127.0.0.1:{port}, database {url}
+workflows: {', '.join(w.names) or '(none registered)'}
+key (also saved to {KEY_FILE}): {key}
+
+in another terminal:
+  conclave start greet --input '"Ada"'    then: conclave approvals
+""")
+
+    async def main() -> None:
+        work = asyncio.create_task(w.run())
+        try:
+            await server.serve()
+        finally:
+            w.stop()
+            await work
 
     asyncio.run(main())
 
