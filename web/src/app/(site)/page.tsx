@@ -2,7 +2,10 @@ import Link from "next/link";
 import { BenchBars } from "@/components/site/BenchBars";
 import { CopyLine } from "@/components/site/CopyLine";
 import { DurableDemo } from "@/components/site/DurableDemo";
-import { HeroShader } from "@/components/site/HeroShader";
+import { FeatureTabs } from "@/components/site/FeatureTabs";
+import { InstallTabs } from "@/components/site/InstallTabs";
+import { RunReel } from "@/components/site/RunReel";
+import { HeroThreads } from "@/components/site/HeroThreads";
 import { loadBench } from "@/lib/bench";
 
 const INSTALL = 'pip install "conclave[postgres] @ git+https://github.com/Rakshit-gen/conclave"';
@@ -55,9 +58,9 @@ export default function Home() {
   return (
     <main>
       <section className="hero">
-        <HeroShader />
+        <HeroThreads />
         <div className="wrap hero-inner">
-          <h1>Durable agent workflows on&nbsp;Postgres.</h1>
+          <h1>Durable agent workflows on&nbsp;Postgres</h1>
           <p className="lede">Plain async Python. Crash it, redeploy it, or wait a week for sign-off: the run resumes at the last recorded step and no agent does the work twice.</p>
           <div className="row hero-cta">
             <Link className="btn primary" href="/docs">Quickstart</Link>
@@ -71,20 +74,40 @@ export default function Home() {
             <div><dt>1</dt><dd>dependency: the Postgres you already run</dd></div>
             <div><dt>3</dt><dd>A2A bindings: REST, JSON-RPC, gRPC</dd></div>
           </dl>
-          <p className="hero-hint mono">click anywhere to crash it</p>
+          <p className="hero-hint mono">click to crash the workers. the log keeps every tick.</p>
+        </div>
+      </section>
+
+      <section className="band">
+        <div className="wrap">
+          <div className="band-head">
+            <h2>A stalled worker, a stale write and a three-day approval</h2>
+            <p className="muted">Twenty seconds of one run. Click a chapter to jump to it.</p>
+          </div>
+          <RunReel />
         </div>
       </section>
 
       <section className="band">
         <div className="wrap split">
           <div>
-            <h2>One function. Every call recorded.</h2>
+            <h2>Write a normal async function</h2>
             <pre className="code">{EXAMPLE}</pre>
           </div>
           <div>
-            <h2>Kill the worker.</h2>
+            <h2>Now crash it yourself</h2>
             <DurableDemo />
           </div>
+        </div>
+      </section>
+
+      <section className="band">
+        <div className="wrap">
+          <div className="band-head">
+            <h2>Durable calls</h2>
+            <p className="muted">Each call is recorded once and read back on replay. Below each example are the rows it leaves in the events table.</p>
+          </div>
+          <FeatureTabs />
         </div>
       </section>
 
@@ -138,12 +161,8 @@ export default function Home() {
 
       <section className="band end-cta">
         <div className="wrap">
-          <h2>Running in two minutes.</h2>
-          <pre className="code">{`git clone https://github.com/Rakshit-gen/conclave && cd conclave && pip install -e ".[postgres]"
-createdb conclave && export CONCLAVE_DATABASE_URL=postgresql://localhost/conclave
-export CONCLAVE_API_KEY=$(conclave keys create --name me --role owner)
-conclave server & conclave worker examples.quickstart:engine &
-conclave start greet --input '"Ada"' && conclave approvals`}</pre>
+          <h2>Running in two minutes</h2>
+          <InstallTabs />
           <div className="row"><Link className="btn primary" href="/docs">Read the quickstart</Link><Link className="btn ghost" href="/docs/how-it-works">How it works</Link></div>
         </div>
       </section>
